@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>다리 공학자 · 교사 화면</title>
+<link rel="icon" href="../TemplateData/icons/app-192.png">
+<style>
+  :root { --bg:#f6f3ee; --card:#fff; --ink:#1d2433; --dim:#6b7385; --line:#e4dfd6; --blue:#2f6fd0; --green:#2f9e5a; --red:#d2503f; --yellow:#f3c24f; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; align-items:center; gap:14px; padding:14px 22px; background:#1f2638; color:#fff; }
+  header h1 { font-size:20px; margin:0; flex:1; }
+  header .who { font-size:14px; opacity:.8; }
+  main { max-width:1200px; margin:0 auto; padding:22px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px 20px; margin-bottom:18px; }
+  h2 { font-size:18px; margin:0 0 12px; }
+  button { font:inherit; font-size:15px; border:0; border-radius:10px; padding:9px 16px; cursor:pointer; background:#e8e3da; color:var(--ink); }
+  button.primary { background:var(--blue); color:#fff; }
+  button.danger { background:#fbe3df; color:var(--red); }
+  button.small { font-size:13px; padding:5px 10px; }
+  button:disabled { opacity:.5; cursor:default; }
+  input, textarea { font:inherit; font-size:15px; padding:9px 12px; border:1px solid #cfc8bc; border-radius:10px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .muted { color:var(--dim); font-size:14px; }
+  .err { color:var(--red); font-size:14px; min-height:20px; }
+  .classes { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:12px; }
+  .class-tile { border:2px solid var(--line); border-radius:12px; padding:14px; cursor:pointer; background:#fffdf9; }
+  .class-tile:hover { border-color:var(--blue); }
+  .class-tile.archived { opacity:.55; }
+  .code { font-family: ui-monospace, Menlo, monospace; font-weight:700; letter-spacing:3px; }
+  .bigcode { font-size:64px; letter-spacing:10px; text-align:center; margin:6px 0; }
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  th, td { border-bottom:1px solid var(--line); padding:7px 6px; text-align:left; vertical-align:top; }
+  th { color:var(--dim); font-weight:600; font-size:13px; position:sticky; top:0; background:#fff; white-space:nowrap; }
+  td.lv { text-align:center; width:46px; padding:4px 2px; }
+  .dot { display:inline-block; width:30px; height:24px; line-height:24px; border-radius:6px; font-size:12px; text-align:center; }
+  .dot.done { background:#d8f0df; color:var(--green); font-weight:700; }
+  .dot.try { background:#fdf0cf; color:#9a6a00; }
+  .dot.none { background:#f1eee8; color:#b9b2a5; }
+  .tabs { display:flex; gap:6px; margin-bottom:14px; }
+  .tabs button.on { background:var(--ink); color:#fff; }
+  .sub { display:grid; grid-template-columns: 300px 1fr; gap:16px; border-top:1px solid var(--line); padding:14px 0; }
+  .sub svg { width:300px; height:170px; background:#eef6fb; border-radius:10px; }
+  .tag { display:inline-block; padding:2px 8px; border-radius:8px; font-size:12px; font-weight:700; }
+  .tag.ok { background:#d8f0df; color:var(--green); } .tag.fail { background:#fbe3df; color:var(--red); }
+  .reason { white-space:pre-wrap; background:#faf7f1; border-radius:8px; padding:8px 10px; margin:6px 0; }
+  .hidden { display:none !important; }
+  .scroll { overflow-x:auto; }
+  #qr { display:block; margin:6px auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🌉 다리 공학자 · 교사 화면</h1>
+  <span class="who" id="who"></span>
+  <button class="small hidden" id="logout">로그아웃</button>
+</header>
+<main>
+  <!-- 로그인 -->
+  <section class="card hidden" id="login">
+    <h2>교사 로그인</h2>
+    <p class="muted">학생은 로그인하지 않아요. 교사만 이메일로 로그인해서 반을 만들고 학생 활동을 봐요.</p>
+    <div class="row">
+      <input id="email" type="email" placeholder="이메일" autocomplete="username" size="28">
+      <input id="pw" type="password" placeholder="비밀번호 (8자 이상)" autocomplete="current-password" size="22">
+      <button class="primary" id="signin">로그인</button>
+      <button id="signup">처음이에요 · 가입</button>
+    </div>
+    <p class="err" id="loginErr"></p>
+  </section>
+
+  <!-- 반 목록 -->
+  <section class="card hidden" id="classesCard">
+    <h2>내 반</h2>
+    <div class="row" style="margin-bottom:14px">
+      <input id="newClass" placeholder="새 반 이름 (예: 2학년 3반)" maxlength="40" size="28">
+      <button class="primary" id="create">반 만들기</button>
+      <label class="muted"><input type="checkbox" id="showArchived"> 보관한 반도 보기</label>
+    </div>
+    <div class="classes" id="classes"></div>
+    <p class="err" id="classErr"></p>
+  </section>
+
+  <!-- 반 상세 -->
+  <section class="card hidden" id="classCard">
+    <div class="row" style="justify-content:space-between">
+      <h2 id="className" style="margin:0"></h2>
+      <div class="row">
+        <button class="small" id="refresh">새로 고침</button>
+        <button class="small" id="archive"></button>
+        <button class="small" id="back">← 반 목록</button>
+      </div>
+    </div>
+    <div class="tabs" style="margin-top:14px">
+      <button class="on" data-tab="join">참여 안내</button>
+      <button data-tab="progress">진행 현황</button>
+      <button data-tab="subs">제출물</button>
+    </div>
+
+    <div id="tab-join">
+      <p class="muted" style="text-align:center">학생들이 게임 메뉴 왼쪽 위 <b>‘반 참여하기’</b>를 누르고 아래 코드를 넣어요.<br>QR 로 열면 반 코드가 미리 들어가요.</p>
+      <div class="bigcode code" id="bigCode"></div>
+      <canvas id="qr"></canvas>
+      <p class="muted" style="text-align:center" id="joinUrl"></p>
+      <p class="muted" style="text-align:center">닉네임은 실명 말고 별명으로, 숫자 4자리는 다른 기기에서 이어 할 때 필요하다고 안내해 주세요.</p>
+    </div>
+
+    <div id="tab-progress" class="hidden">
+      <p class="muted">초록 = 완료(최저 비용), 노랑 = 시도 중(시험 주행 횟수), 회색 = 아직. 학생 이름을 누르면 최근 시도를 볼 수 있어요.</p>
+      <div class="scroll"><table id="progress"></table></div>
+      <div id="attempts"></div>
+    </div>
+
+    <div id="tab-subs" class="hidden">
+      <div id="subs"></div>
+    </div>
+    <p class="err" id="detailErr"></p>
+  </section>
+</main>
+
+<script type="module">
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+import QRCode from "https://cdn.jsdelivr.net/npm/qrcode@1.5.4/+esm";
+
+// 공개용 키 (브라우저에 넣도록 만든 키). 교사는 자기 반만 볼 수 있게 서버 규칙(RLS)이 막아요.
+const sb = createClient("https://xkyaczdqptbhpzbdoniw.supabase.co", "sb_publishable_J6IZA83mT6SSvBomKxUttw_oqNA0tUy");
+const GAME_URL = new URL("../", location.href).href;
+
+// 게임 단계 (Levels.cs 의 id · 제목과 같은 순서)
+const LEVELS = [
+  ["girder-warmup","기둥 다리 (몸풀기)"], ["girder-wide","넓어진 기둥 사이"], ["truss-first","첫 번째 트러스"],
+  ["truss","트러스교"], ["arch","아치교"], ["cable-stayed","사장교"], ["suspension","현수교"],
+  ["cantilever","캔틸레버교"], ["rigid-frame","라멘교"], ["rock-pier","바위섬 교각"], ["sandbox","자유 설계"],
+];
+const LEVEL_NO = Object.fromEntries(LEVELS.map(([id], i) => [id, i + 1]));
+const LEVEL_TITLE = Object.fromEntries(LEVELS);
+const BEAM_COLORS = ["#585a63", "#d1944f", "#cc5245", "#33384a"];
+
+const $ = id => document.getElementById(id);
+const show = (id, on) => $(id).classList.toggle("hidden", !on);
+const el = (tag, props = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") e.className = v; else if (k === "text") e.textContent = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v);
+  }
+  for (const k of kids) if (k != null) e.append(k);
+  return e;
+};
+const won = n => Math.round(n).toLocaleString("ko-KR") + "원";
+const when = t => new Date(t).toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const errText = e => {
+  const m = e?.message || String(e);
+  if (/Invalid login credentials/i.test(m)) return "이메일이나 비밀번호가 맞지 않아요.";
+  if (/Email not confirmed/i.test(m)) return "가입 확인 메일의 링크를 먼저 눌러 주세요.";
+  if (/Password should be/i.test(m)) return "비밀번호는 8자 이상으로 해 주세요.";
+  if (/rate limit/i.test(m)) return "잠시 뒤 다시 해 주세요. (메일 발송 횟수 제한)";
+  return m;
+};
+
+let currentClass = null;
+
+// ---------------------------------------------------------------- 로그인
+async function refreshAuth() {
+  const { data: { session } } = await sb.auth.getSession();
+  const user = session?.user;
+  $("who").textContent = user ? user.email : "";
+  show("logout", !!user);
+  show("login", !user);
+  show("classesCard", !!user && !currentClass);
+  show("classCard", !!user && !!currentClass);
+  if (user && !currentClass) loadClasses();
+}
+$("signin").onclick = async () => {
+  $("loginErr").textContent = "";
+  const { error } = await sb.auth.signInWithPassword({ email: $("email").value.trim(), password: $("pw").value });
+  if (error) $("loginErr").textContent = errText(error);
+};
+$("pw").addEventListener("keydown", e => { if (e.key === "Enter") $("signin").click(); });
+$("signup").onclick = async () => {
+  $("loginErr").textContent = "";
+  const { data, error } = await sb.auth.signUp({ email: $("email").value.trim(), password: $("pw").value,
+    options: { emailRedirectTo: location.href.split("?")[0].split("#")[0] } });
+  if (error) { $("loginErr").textContent = errText(error); return; }
+  $("loginErr").textContent = data.session ? "" : "가입 확인 메일을 보냈어요. 메일의 링크를 누른 뒤 로그인해 주세요.";
+};
+$("logout").onclick = async () => { await sb.auth.signOut(); currentClass = null; };
+sb.auth.onAuthStateChange(() => refreshAuth());
+
+// ---------------------------------------------------------------- 반 목록
+async function loadClasses() {
+  $("classErr").textContent = "";
+  let q = sb.from("classes").select("id,name,code,archived,created_at").order("created_at", { ascending: false });
+  if (!$("showArchived").checked) q = q.eq("archived", false);
+  const { data, error } = await q;
+  if (error) { $("classErr").textContent = errText(error); return; }
+  const counts = {};
+  const { data: st } = await sb.from("students").select("class_id");
+  for (const s of st || []) counts[s.class_id] = (counts[s.class_id] || 0) + 1;
+  const box = $("classes");
+  box.replaceChildren(...data.map(c => el("div", { class: "class-tile" + (c.archived ? " archived" : ""), onclick: () => openClass(c) },
+    el("div", { style: "font-size:17px;font-weight:700", text: c.name }),
+    el("div", { class: "code", style: "font-size:22px;margin:6px 0", text: c.code }),
+    el("div", { class: "muted", text: `학생 ${counts[c.id] || 0}명` + (c.archived ? " · 보관됨" : "") }))));
+  if (!data.length) box.append(el("p", { class: "muted", text: "아직 반이 없어요. 위에서 반을 만들어 보세요." }));
+}
+$("showArchived").onchange = loadClasses;
+$("create").onclick = async () => {
+  const name = $("newClass").value.trim();
+  if (!name) { $("classErr").textContent = "반 이름을 넣어 주세요."; return; }
+  $("create").disabled = true;
+  const { data, error } = await sb.rpc("teacher_create_class", { p_name: name });
+  $("create").disabled = false;
+  if (error) { $("classErr").textContent = errText(error); return; }
+  $("newClass").value = "";
+  openClass(data);
+};
+
+// ---------------------------------------------------------------- 반 상세
+function openClass(c) {
+  currentClass = c;
+  $("className").textContent = c.name;
+  $("archive").textContent = c.archived ? "보관 풀기" : "반 보관 (참여 막기)";
+  $("bigCode").textContent = c.code;
+  const url = GAME_URL + "?class=" + c.code;
+  $("joinUrl").textContent = url;
+  QRCode.toCanvas($("qr"), url, { width: 220, margin: 1 });
+  setTab("join");
+  refreshAuth();
+  loadDetail();
+}
+$("back").onclick = () => { currentClass = null; refreshAuth(); };
+$("refresh").onclick = () => loadDetail();
+$("archive").onclick = async () => {
+  const { data, error } = await sb.from("classes").update({ archived: !currentClass.archived }).eq("id", currentClass.id).select().single();
+  if (error) { $("detailErr").textContent = errText(error); return; }
+  openClass(data);
+};
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => setTab(b.dataset.tab));
+function setTab(t) {
+  document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
+  for (const k of ["join", "progress", "subs"]) show("tab-" + k, k === t);
+}
+
+let students = [];
+async function loadDetail() {
+  $("detailErr").textContent = "";
+  const cid = currentClass.id;
+  const { data: st, error } = await sb.from("students").select("id,nickname,last_seen,locked_until,created_at").eq("class_id", cid).order("nickname");
+  if (error) { $("detailErr").textContent = errText(error); return; }
+  students = st;
+  const ids = st.map(s => s.id);
+  const nick = Object.fromEntries(st.map(s => [s.id, s.nickname]));
+  const [d, a, s] = ids.length ? await Promise.all([
+    sb.from("designs").select("student_id,level_id,cleared,best_cost,updated_at").in("student_id", ids),
+    sb.from("attempts").select("student_id,level_id,success").in("student_id", ids).limit(10000),
+    sb.from("submissions").select("id,student_id,level_id,design,success,cost,max_stress,reason,teacher_comment,created_at").in("student_id", ids).order("created_at", { ascending: false }),
+  ]) : [{ data: [] }, { data: [] }, { data: [] }];
+  renderProgress(st, d.data || [], a.data || []);
+  renderSubs(s.data || [], nick);
+}
+
+function renderProgress(st, designs, attempts) {
+  const done = {}, tries = {};
+  for (const d of designs) if (d.cleared) done[d.student_id + "|" + d.level_id] = d.best_cost;
+  for (const a of attempts) { const k = a.student_id + "|" + a.level_id; tries[k] = (tries[k] || 0) + 1; }
+  const head = el("tr", {}, el("th", { text: "닉네임" }), ...LEVELS.map(([id, t], i) => el("th", { class: "lv", title: t, text: String(i + 1) })),
+    el("th", { text: "완료" }), el("th", { text: "시도" }), el("th", { text: "최근 접속" }), el("th", { text: "" }));
+  const rows = st.map(s => {
+    let nDone = 0, nTry = 0;
+    const cells = LEVELS.map(([id, t]) => {
+      const k = s.id + "|" + id, c = tries[k] || 0; nTry += c;
+      if (k in done) { nDone++; return el("td", { class: "lv" }, el("span", { class: "dot done", title: `${t}: 완료 · 최저 ${won(done[k])} · 시도 ${c}번`, text: "✓" })); }
+      if (c) return el("td", { class: "lv" }, el("span", { class: "dot try", title: `${t}: 시도 ${c}번`, text: String(c) }));
+      return el("td", { class: "lv" }, el("span", { class: "dot none", text: "·" }));
+    });
+    const locked = s.locked_until && new Date(s.locked_until) > new Date();
+    return el("tr", {},
+      el("td", {}, el("a", { href: "#", onclick: e => { e.preventDefault(); showAttempts(s); }, text: s.nickname }), locked ? el("span", { class: "tag fail", style: "margin-left:6px", text: "잠김" }) : null),
+      ...cells,
+      el("td", { text: `${nDone}/${LEVELS.length}` }), el("td", { text: String(nTry) }), el("td", { class: "muted", text: when(s.last_seen) }),
+      el("td", {}, el("button", { class: "small", onclick: () => resetPin(s), text: "숫자 다시 정하기" }), " ",
+        el("button", { class: "small danger", onclick: () => removeStudent(s), text: "삭제" })));
+  });
+  $("progress").replaceChildren(head, ...rows);
+  if (!st.length) $("progress").replaceChildren(el("tr", {}, el("td", { class: "muted", text: "아직 참여한 학생이 없어요." })));
+  $("attempts").replaceChildren();
+}
+
+async function showAttempts(s) {
+  const { data, error } = await sb.from("attempts").select("level_id,success,cost,max_stress,break_info,beam_count,created_at")
+    .eq("student_id", s.id).order("created_at", { ascending: false }).limit(60);
+  if (error) { $("detailErr").textContent = errText(error); return; }
+  const t = el("table", {}, el("tr", {}, ...["시간", "단계", "결과", "비용", "가장 힘든 부재", "처음 부서진 곳", "부재 수"].map(h => el("th", { text: h }))),
+    ...data.map(a => el("tr", {}, el("td", { text: when(a.created_at) }), el("td", { text: `${LEVEL_NO[a.level_id] || "?"} ${LEVEL_TITLE[a.level_id] || a.level_id}` }),
+      el("td", {}, el("span", { class: "tag " + (a.success ? "ok" : "fail"), text: a.success ? "성공" : "실패" })),
+      el("td", { text: won(a.cost) }), el("td", { text: Math.round(a.max_stress * 100) + "%" }), el("td", { text: a.break_info || "" }), el("td", { text: String(a.beam_count) }))));
+  $("attempts").replaceChildren(el("h2", { style: "margin-top:20px", text: `${s.nickname} · 최근 시도 ${data.length}개 (설계 개선 과정)` }), t);
+}
+
+async function resetPin(s) {
+  const pin = prompt(`${s.nickname} 학생의 새 숫자 4자리를 정해 주세요. (잠금도 풀려요)`);
+  if (pin == null) return;
+  if (!/^\d{4}$/.test(pin)) { alert("숫자 4자리를 넣어 주세요."); return; }
+  const { error } = await sb.rpc("teacher_reset_pin", { p_student: s.id, p_pin: pin });
+  if (error) alert(errText(error)); else { alert(`바꿨어요. ${s.nickname} 학생에게 새 숫자 ${pin} 을 알려 주세요.`); loadDetail(); }
+}
+async function removeStudent(s) {
+  if (!confirm(`${s.nickname} 학생과 그 학생의 설계·시도·제출 기록을 모두 지울까요? 되돌릴 수 없어요.`)) return;
+  const { error } = await sb.from("students").delete().eq("id", s.id);
+  if (error) alert(errText(error)); else loadDetail();
+}
+
+// ---------------------------------------------------------------- 제출물
+function designSvg(d) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  const nodes = Object.fromEntries((d?.nodes || []).map(n => [n.id, n]));
+  const pts = Object.values(nodes).map(n => n.pos);
+  if (!pts.length) return svg;
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  const minX = Math.min(...xs) - 1, maxX = Math.max(...xs) + 1, minY = Math.min(...ys) - 1, maxY = Math.max(...ys) + 1;
+  svg.setAttribute("viewBox", `${minX} ${-maxY} ${maxX - minX} ${maxY - minY}`);
+  svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+  const sw = Math.max(maxX - minX, maxY - minY) / 120;
+  for (const b of d.beams || []) {
+    const a = nodes[b.a], c = nodes[b.b]; if (!a || !c) continue;
+    const l = document.createElementNS(NS, "line");
+    l.setAttribute("x1", a.pos.x); l.setAttribute("y1", -a.pos.y); l.setAttribute("x2", c.pos.x); l.setAttribute("y2", -c.pos.y);
+    l.setAttribute("stroke", BEAM_COLORS[b.type] || "#888"); l.setAttribute("stroke-width", b.type === 0 ? sw * 3.2 : b.type === 3 ? sw * 1.2 : sw * 2.2);
+    l.setAttribute("stroke-linecap", "round");
+    svg.append(l);
+  }
+  for (const n of Object.values(nodes)) {
+    const c = document.createElementNS(NS, "circle");
+    c.setAttribute("cx", n.pos.x); c.setAttribute("cy", -n.pos.y); c.setAttribute("r", n.anchor ? sw * 2.6 : sw * 1.6);
+    c.setAttribute("fill", n.anchor ? "#f08a24" : n.rigid ? "#f3c24f" : "#fff"); c.setAttribute("stroke", "#33384a"); c.setAttribute("stroke-width", sw * 0.6);
+    svg.append(c);
+  }
+  return svg;
+}
+
+function renderSubs(subs, nick) {
+  if (!subs.length) { $("subs").replaceChildren(el("p", { class: "muted", text: "아직 제출이 없어요. 학생이 시험 주행 결과 화면에서 ‘선생님께 제출’을 누르면 여기에 보여요." })); return; }
+  $("subs").replaceChildren(...subs.map(s => {
+    const comment = el("textarea", { rows: "2", maxlength: "400", placeholder: "학생에게 남길 의견 (학생 게임에는 아직 안 보여요)", style: "width:100%" });
+    comment.value = s.teacher_comment || "";
+    const saved = el("span", { class: "muted" });
+    const save = el("button", { class: "small", text: "의견 저장", onclick: async () => {
+      const { error } = await sb.from("submissions").update({ teacher_comment: comment.value.trim() || null }).eq("id", s.id);
+      saved.textContent = error ? errText(error) : " 저장했어요";
+    } });
+    return el("div", { class: "sub" }, designSvg(s.design),
+      el("div", {},
+        el("div", { class: "row" }, el("b", { text: nick[s.student_id] || "?" }),
+          el("span", { text: `${LEVEL_NO[s.level_id] || "?"}단계 ${LEVEL_TITLE[s.level_id] || s.level_id}` }),
+          el("span", { class: "tag " + (s.success ? "ok" : "fail"), text: s.success ? "성공" : "실패" }),
+          el("span", { class: "muted", text: `${won(s.cost)} · 가장 힘든 부재 ${Math.round(s.max_stress * 100)}% · ${when(s.created_at)}` })),
+        el("div", { class: "reason", text: s.reason || "(설계 이유 없음)" }),
+        comment, el("div", { class: "row", style: "margin-top:6px" }, save, saved)));
+  }));
+}
+
+refreshAuth();
+</script>
+</body>
+</html>
