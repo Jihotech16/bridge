@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>다리 자랑 카드</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; background:#1f2433; color:#fff; }
+  .bar { display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:center; padding:12px 16px; }
+  .bar input, .bar button { font:inherit; font-size:16px; padding:9px 14px; border-radius:12px; border:0; }
+  .bar input { width:170px; }
+  .bar button { background:#39425a; color:#fff; cursor:pointer; }
+  .bar button.primary { background:#f0b429; color:#1f2433; font-weight:700; }
+  .hint { text-align:center; color:#aeb6c8; font-size:13px; margin:0 12px 10px; }
+  .wrap { max-width:1200px; margin:0 auto 24px; padding:0 12px; }
+  canvas { width:100%; height:auto; display:block; border-radius:18px; box-shadow:0 6px 24px rgba(0,0,0,.35); }
+  .err { max-width:600px; margin:60px auto; background:#fff; color:#1f2433; padding:24px; border-radius:12px; }
+</style>
+</head>
+<body>
+<div class="bar" id="bar">
+  <label>설계자 <input id="who" maxlength="12" placeholder="닉네임"></label>
+  <button class="primary" id="save">이미지로 저장</button>
+  <button id="share" hidden>공유하기</button>
+</div>
+<p class="hint" id="hint">닉네임만 쓰고 실명은 쓰지 마세요. 저장한 이미지는 발표 자료나 학급 게시판에 쓸 수 있어요.</p>
+<div class="wrap"><canvas id="cv" width="1200" height="675"></canvas></div>
+<script>
+const MAT = [
+  { name: "도로",   color: "#4a4f5c", w: 11 },
+  { name: "나무",   color: "#c98642", w: 8 },
+  { name: "강철",   color: "#d2483a", w: 8 },
+  { name: "케이블", color: "#2c6fb7", w: 4 },
+];
+function decode() {
+  try {
+    let s = location.hash.slice(1);
+    if (!s) return null;
+    s = s.replace(/-/g, "+").replace(/_/g, "/");
+    while (s.length % 4) s += "=";
+    return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s), c => c.charCodeAt(0))));
+  } catch (e) { return null; }
+}
+const data = decode();
+const cv = document.getElementById("cv"), g = cv.getContext("2d");
+const W = cv.width, H = cv.height;
+const FONT = '"Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif';
+const who = document.getElementById("who");
+
+if (!data || !Array.isArray(data.n) || !Array.isArray(data.b)) {
+  document.querySelector(".wrap").innerHTML = '<div class="err"><h2>다리 정보를 찾지 못했어요</h2><p>게임에서 시험 주행에 성공한 뒤 결과 화면의 ‘자랑 카드’를 눌러 열어 주세요.</p></div>';
+  document.getElementById("bar").hidden = true;
+  document.getElementById("hint").hidden = true;
+} else {
+  who.value = data.who || "";
+  who.oninput = draw;
+  draw();
+}
+
+function rr(x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+
+function draw() {
+  const nodes = data.n.map(([x, y, a, r]) => ({ x, y, anchor: !!a, rigid: !!r }));
+  const beams = data.b.filter(([i, j, t]) => nodes[i] && nodes[j] && MAT[t]).map(([i, j, t]) => ({ a: nodes[i], b: nodes[j], t }));
+
+  // 배경: 하늘
+  const sky = g.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, "#9fd3f0"); sky.addColorStop(0.62, "#fbe6d2"); sky.addColorStop(1, "#fbe6d2");
+  g.fillStyle = sky; g.fillRect(0, 0, W, H);
+  // 먼 산
+  g.fillStyle = "#c9d9e6";
+  g.beginPath(); g.moveTo(0, 430);
+  [[120, 300], [260, 390], [420, 280], [600, 380], [780, 290], [950, 370], [1100, 300], [1200, 360]].forEach(([x, y]) => g.lineTo(x, y));
+  g.lineTo(W, H); g.lineTo(0, H); g.fill();
+  // 구름
+  g.fillStyle = "rgba(255,255,255,.9)";
+  for (const [cx, cy, s] of [[180, 120, 1], [930, 95, 1.3], [1080, 170, .8]]) {
+    g.beginPath(); g.arc(cx, cy, 26 * s, 0, 7); g.arc(cx + 30 * s, cy - 14 * s, 32 * s, 0, 7); g.arc(cx + 64 * s, cy, 24 * s, 0, 7); g.fill();
+  }
+
+  // 다리 그림 영역
+  const xs = nodes.map(n => n.x), ys = nodes.map(n => n.y);
+  const ground = nodes.filter(n => n.anchor && Math.abs(n.y) < 0.01).map(n => Math.abs(n.x));
+  const half = ground.length ? Math.max(...ground) : null;
+  const minX = Math.min(...xs, half ? -half : Infinity), maxX = Math.max(...xs, half ? half : -Infinity);
+  const minY = Math.min(...ys, 0), maxY = Math.max(...ys, 0);
+  const box = { x: 90, y: 175, w: W - 180, h: 300 };
+  const sc = Math.min(box.w / Math.max(1, maxX - minX + 2), box.h / Math.max(1, maxY - minY + 1.5));
+  const cx0 = box.x + box.w / 2 - ((minX + maxX) / 2) * sc;
+  const cy0 = box.y + box.h / 2 + ((minY + maxY) / 2) * sc;
+  const P = (x, y) => [cx0 + x * sc, cy0 - y * sc];
+  const [, gy] = P(0, 0);
+
+  // 물
+  const waterY = Math.max(gy + 90, P(0, minY)[1] + 10);
+  g.fillStyle = "#7cc8d6"; g.fillRect(0, waterY, W, H - waterY);
+  g.fillStyle = "rgba(255,255,255,.35)";
+  for (let x = 30; x < W; x += 120) { rr(x, waterY + 22 + (x % 3) * 14, 60, 6, 3); g.fill(); }
+  // 절벽
+  if (half) {
+    const [lx] = P(-half, 0), [rx] = P(half, 0);
+    for (const [x0, x1] of [[0, lx], [rx, W]]) {
+      g.fillStyle = "#d9b98c"; g.fillRect(x0, gy, x1 - x0, H - gy);
+      g.fillStyle = "#8fc76a"; g.fillRect(x0, gy - 10, x1 - x0, 14);
+    }
+  }
+  // 고정점 받침: 땅보다 낮은 고정점은 흙 기둥, 강 안쪽 고정점은 교각
+  for (const n of nodes) {
+    if (!n.anchor) continue;
+    const [x, y] = P(n.x, n.y);
+    if (n.y < -0.01) { g.fillStyle = "#d9b98c"; rr(x - 18, y, 36, H - y, 6); g.fill(); }
+    else if (half && Math.abs(n.x) < half - 0.01) {
+      g.fillStyle = "#e9e2d6"; rr(x - 13, y + 6, 26, H - y, 6); g.fill();
+      g.fillStyle = "#f4efe6"; rr(x - 22, y + 2, 44, 14, 7); g.fill();
+    }
+  }
+
+  // 부재: 케이블 → 나무·강철 → 도로 순으로 그려서 도로가 위
+  const orderT = [3, 1, 2, 0];
+  for (const t of orderT) for (const b of beams) {
+    if (b.t !== t) continue;
+    const [x1, y1] = P(b.a.x, b.a.y), [x2, y2] = P(b.b.x, b.b.y);
+    g.lineCap = "round";
+    g.strokeStyle = "rgba(0,0,0,.18)"; g.lineWidth = MAT[t].w + 4;
+    g.beginPath(); g.moveTo(x1, y1 + 3); g.lineTo(x2, y2 + 3); g.stroke();
+    g.strokeStyle = MAT[t].color; g.lineWidth = MAT[t].w;
+    g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+  }
+  for (const n of nodes) {
+    const [x, y] = P(n.x, n.y);
+    if (n.anchor) { g.fillStyle = "#f08a24"; g.beginPath(); g.moveTo(x, y); g.lineTo(x - 11, y + 16); g.lineTo(x + 11, y + 16); g.fill(); }
+    if (n.rigid) { g.fillStyle = "#f3c24f"; g.strokeStyle = "#1f2433"; g.lineWidth = 1.5; rr(x - 6, y - 6, 12, 12, 2); g.fill(); g.stroke(); }
+    else { g.fillStyle = "#fff"; g.strokeStyle = "#1f2433"; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, 4.5, 0, 7); g.fill(); g.stroke(); }
+  }
+
+  // 위쪽 제목
+  g.fillStyle = "rgba(31,36,51,.88)"; rr(30, 26, 230, 44, 22); g.fill();
+  g.fillStyle = "#ffd27a"; g.font = `700 22px ${FONT}`; g.textBaseline = "middle";
+  g.fillText("🌉 다리 공학자", 48, 49);
+  g.fillStyle = "#1f2433"; g.font = `800 40px ${FONT}`; g.textBaseline = "alphabetic";
+  g.fillText(data.t || "나의 다리", 34, 118);
+  if (data.k) {
+    const tw = g.measureText(data.t || "나의 다리").width;
+    g.font = `700 22px ${FONT}`;
+    const label = `다리 종류: ${data.k}`, lw = g.measureText(label).width + 28;
+    g.fillStyle = "#6c4bb4"; rr(52 + tw, 88, lw, 38, 19); g.fill();
+    g.fillStyle = "#fff"; g.fillText(label, 66 + tw, 115);
+  }
+  // 오른쪽 위 성공 도장
+  g.save(); g.translate(1080, 70); g.rotate(-0.12);
+  g.strokeStyle = "#2f9e5b"; g.lineWidth = 5; rr(-80, -32, 160, 64, 14); g.stroke();
+  g.fillStyle = "#2f9e5b"; g.font = `800 34px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText("성공!", 0, 2); g.restore();
+  g.textAlign = "left";
+
+  // 아래쪽 기록 칩
+  const chips = [["비용", `${Math.round(data.c || 0).toLocaleString("ko-KR")}원`]];
+  if (data.s != null) chips.push(["가장 힘든 부재", `${data.s}%`]);
+  chips.push(["부재", `${beams.length}개`]);
+  if (data.r) chips.push(["반 최저 비용 순위", `${data.r}위 / ${data.rt}명`]);
+  let x = 34; const y = 560;
+  g.textBaseline = "alphabetic";
+  for (const [k, v] of chips) {
+    g.font = `800 34px ${FONT}`; const vw = g.measureText(v).width;
+    g.font = `600 18px ${FONT}`; const kw = g.measureText(k).width;
+    const w = Math.max(vw, kw) + 40;
+    g.fillStyle = k.includes("순위") && data.r === 1 ? "#f0b429" : "rgba(255,255,255,.92)";
+    rr(x, y, w, 86, 18); g.fill();
+    g.fillStyle = "#6b7285"; g.font = `600 18px ${FONT}`; g.fillText(k, x + 20, y + 30);
+    g.fillStyle = "#1f2433"; g.font = `800 34px ${FONT}`; g.fillText(v, x + 20, y + 70);
+    x += w + 14;
+  }
+  // 설계자·날짜
+  const name = (who.value || "").trim();
+  g.textAlign = "right"; g.fillStyle = "#1f2433";
+  g.font = `800 30px ${FONT}`;
+  g.fillText(name ? `설계: ${name}` : "설계: ______", W - 36, 605);
+  g.font = `500 18px ${FONT}`; g.fillStyle = "#3d4456";
+  const d = new Date();
+  g.fillText(`${d.getFullYear()}.${d.getMonth() + 1}.${d.getDate()} · zstudio.kr/bridge`, W - 36, 640);
+  g.textAlign = "left";
+}
+
+function fileName() {
+  const name = (who.value || "다리").trim().replace(/[\\/:*?"<>|]/g, "");
+  return `자랑카드-${name}.png`;
+}
+document.getElementById("save").onclick = () => {
+  const a = document.createElement("a");
+  a.download = fileName();
+  a.href = cv.toDataURL("image/png");
+  a.click();
+};
+const shareBtn = document.getElementById("share");
+if (navigator.canShare && navigator.share) {
+  shareBtn.hidden = false;
+  shareBtn.onclick = () => cv.toBlob(async blob => {
+    const file = new File([blob], fileName(), { type: "image/png" });
+    try {
+      if (navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: "다리 자랑 카드" });
+      else document.getElementById("save").click();
+    } catch (e) { /* 취소 */ }
+  }, "image/png");
+}
+</script>
+</body>
+</html>
