@@ -37,6 +37,9 @@
   .dot { display:inline-block; width:30px; height:24px; line-height:24px; border-radius:6px; font-size:12px; text-align:center; }
   .dot.done { background:#d8f0df; color:var(--green); font-weight:700; }
   .dot.try { background:#fdf0cf; color:#9a6a00; }
+  .dot { position:relative; }
+  .dot .h { position:absolute; top:-6px; right:-8px; font-size:10px; line-height:14px; min-width:14px; padding:0 2px;
+            border-radius:7px; background:#e8a33a; color:#fff; font-weight:700; }
   .dot.none { background:#f1eee8; color:#b9b2a5; }
   .tabs { display:flex; gap:6px; margin-bottom:14px; }
   .tabs button.on { background:var(--ink); color:#fff; }
@@ -107,7 +110,7 @@
     </div>
 
     <div id="tab-progress" class="hidden">
-      <p class="muted">초록 = 완료(최저 비용), 노랑 = 시도 중(시험 주행 횟수), 회색 = 아직. 학생 이름을 누르면 최근 시도를 볼 수 있어요.</p>
+      <p class="muted">초록 = 완료(최저 비용), 노랑 = 시도 중(시험 주행 횟수), 회색 = 아직, 주황 숫자 = 조건형 단계(5~10단계)에서 연 힌트 수. 학생 이름을 누르면 최근 시도를 볼 수 있어요.</p>
       <div class="scroll"><table id="progress"></table></div>
       <div id="attempts"></div>
     </div>
@@ -130,8 +133,9 @@ const GAME_URL = new URL("../", location.href).href;
 // 게임 단계 (Levels.cs 의 id · 제목과 같은 순서)
 const LEVELS = [
   ["girder-warmup","기둥 다리 (몸풀기)"], ["girder-wide","넓어진 기둥 사이"], ["truss-first","첫 번째 트러스"],
-  ["truss","트러스교"], ["arch","아치교"], ["cable-stayed","사장교"], ["suspension","현수교"],
-  ["cantilever","캔틸레버교"], ["rigid-frame","라멘교"], ["rock-pier","바위섬 교각"], ["sandbox","자유 설계"],
+  ["truss","트러스교"], ["arch","깊은 협곡 (아치교)"], ["cable-stayed","탑이 선 넓은 계곡 (사장교)"],
+  ["suspension","가장 넓은 강 (현수교)"], ["cantilever","케이블 없는 물길 (캔틸레버교)"],
+  ["rigid-frame","물속 기초 두 개 (라멘교)"], ["rock-pier","바위섬이 있는 강 (교각)"], ["sandbox","자유 설계"],
 ];
 const LEVEL_NO = Object.fromEntries(LEVELS.map(([id], i) => [id, i + 1]));
 const LEVEL_TITLE = Object.fromEntries(LEVELS);
@@ -253,7 +257,7 @@ async function loadDetail() {
   const ids = st.map(s => s.id);
   const nick = Object.fromEntries(st.map(s => [s.id, s.nickname]));
   const [d, a, s] = ids.length ? await Promise.all([
-    sb.from("designs").select("student_id,level_id,cleared,best_cost,updated_at").in("student_id", ids),
+    sb.from("designs").select("student_id,level_id,cleared,best_cost,hints_used,updated_at").in("student_id", ids),
     sb.from("attempts").select("student_id,level_id,success").in("student_id", ids).limit(10000),
     sb.from("submissions").select("id,student_id,level_id,design,success,cost,max_stress,reason,teacher_comment,created_at").in("student_id", ids).order("created_at", { ascending: false }),
   ]) : [{ data: [] }, { data: [] }, { data: [] }];
@@ -262,17 +266,22 @@ async function loadDetail() {
 }
 
 function renderProgress(st, designs, attempts) {
-  const done = {}, tries = {};
-  for (const d of designs) if (d.cleared) done[d.student_id + "|" + d.level_id] = d.best_cost;
+  const done = {}, tries = {}, hints = {};
+  for (const d of designs) {
+    if (d.cleared) done[d.student_id + "|" + d.level_id] = d.best_cost;
+    if (d.hints_used) hints[d.student_id + "|" + d.level_id] = d.hints_used;
+  }
   for (const a of attempts) { const k = a.student_id + "|" + a.level_id; tries[k] = (tries[k] || 0) + 1; }
   const head = el("tr", {}, el("th", { text: "닉네임" }), ...LEVELS.map(([id, t], i) => el("th", { class: "lv", title: t, text: String(i + 1) })),
     el("th", { text: "완료" }), el("th", { text: "시도" }), el("th", { text: "최근 접속" }), el("th", { text: "" }));
   const rows = st.map(s => {
     let nDone = 0, nTry = 0;
     const cells = LEVELS.map(([id, t]) => {
-      const k = s.id + "|" + id, c = tries[k] || 0; nTry += c;
-      if (k in done) { nDone++; return el("td", { class: "lv" }, el("span", { class: "dot done", title: `${t}: 완료 · 최저 ${won(done[k])} · 시도 ${c}번`, text: "✓" })); }
-      if (c) return el("td", { class: "lv" }, el("span", { class: "dot try", title: `${t}: 시도 ${c}번`, text: String(c) }));
+      const k = s.id + "|" + id, c = tries[k] || 0, h = hints[k] || 0; nTry += c;
+      const hTxt = h ? ` · 힌트 ${h}개` : "";
+      const badge = h ? el("span", { class: "h", text: String(h) }) : null;
+      if (k in done) { nDone++; return el("td", { class: "lv" }, el("span", { class: "dot done", title: `${t}: 완료 · 최저 ${won(done[k])} · 시도 ${c}번${hTxt}`, text: "✓" }, badge)); }
+      if (c || h) return el("td", { class: "lv" }, el("span", { class: "dot try", title: `${t}: 시도 ${c}번${hTxt}`, text: String(c) }, badge));
       return el("td", { class: "lv" }, el("span", { class: "dot none", text: "·" }));
     });
     const locked = s.locked_until && new Date(s.locked_until) > new Date();
@@ -289,13 +298,13 @@ function renderProgress(st, designs, attempts) {
 }
 
 async function showAttempts(s) {
-  const { data, error } = await sb.from("attempts").select("level_id,success,cost,max_stress,break_info,beam_count,created_at")
+  const { data, error } = await sb.from("attempts").select("level_id,success,cost,max_stress,break_info,beam_count,hints_used,created_at")
     .eq("student_id", s.id).order("created_at", { ascending: false }).limit(60);
   if (error) { $("detailErr").textContent = errText(error); return; }
-  const t = el("table", {}, el("tr", {}, ...["시간", "단계", "결과", "비용", "가장 힘든 부재", "처음 부서진 곳", "부재 수"].map(h => el("th", { text: h }))),
+  const t = el("table", {}, el("tr", {}, ...["시간", "단계", "결과", "비용", "가장 힘든 부재", "처음 부서진 곳", "부재 수", "연 힌트"].map(h => el("th", { text: h }))),
     ...data.map(a => el("tr", {}, el("td", { text: when(a.created_at) }), el("td", { text: `${LEVEL_NO[a.level_id] || "?"} ${LEVEL_TITLE[a.level_id] || a.level_id}` }),
       el("td", {}, el("span", { class: "tag " + (a.success ? "ok" : "fail"), text: a.success ? "성공" : "실패" })),
-      el("td", { text: won(a.cost) }), el("td", { text: Math.round(a.max_stress * 100) + "%" }), el("td", { text: a.break_info || "" }), el("td", { text: String(a.beam_count) }))));
+      el("td", { text: won(a.cost) }), el("td", { text: Math.round(a.max_stress * 100) + "%" }), el("td", { text: a.break_info || "" }), el("td", { text: String(a.beam_count) }), el("td", { text: a.hints_used ? String(a.hints_used) : "" }))));
   $("attempts").replaceChildren(el("h2", { style: "margin-top:20px", text: `${s.nickname} · 최근 시도 ${data.length}개 (설계 개선 과정)` }), t);
 }
 
