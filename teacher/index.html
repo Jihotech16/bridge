@@ -51,6 +51,14 @@
   .hidden { display:none !important; }
   .scroll { overflow-x:auto; }
   #qr { display:block; margin:6px auto; }
+  .task { display:grid; grid-template-columns: 300px 1fr; gap:16px; border-top:1px solid var(--line); padding:14px 0; }
+  .task svg, #tPreview { width:300px; height:170px; background:#eef6fb; border-radius:10px; }
+  .task.off { opacity:.55; }
+  .form { display:grid; grid-template-columns: 1fr 320px; gap:18px; background:#faf7f1; border-radius:12px; padding:14px; margin-bottom:14px; }
+  .form label { display:block; font-size:14px; margin:8px 0 4px; color:var(--dim); }
+  .form .inline label { display:inline-flex; align-items:center; gap:4px; margin:4px 12px 4px 0; color:var(--ink); }
+  .form input[type=text], .form textarea { width:100%; box-sizing:border-box; }
+  .form select, .form input[type=number] { font:inherit; font-size:15px; padding:7px 10px; border:1px solid #cfc8bc; border-radius:10px; }
 </style>
 </head>
 <body>
@@ -99,6 +107,7 @@
       <button class="on" data-tab="join">참여 안내</button>
       <button data-tab="progress">진행 현황</button>
       <button data-tab="subs">제출물</button>
+      <button data-tab="tasks">과제 (조건 카드)</button>
     </div>
 
     <div id="tab-join">
@@ -117,6 +126,64 @@
 
     <div id="tab-subs" class="hidden">
       <div id="subs"></div>
+    </div>
+
+    <div id="tab-tasks" class="hidden">
+      <p class="muted">강폭·예산·차량·재료·교각·배 통과 구역 같은 조건을 골라 과제를 만들면, 이 반 학생 게임 메뉴의 <b>‘선생님 과제’</b> 탭에 나타나요.
+        다리 종류는 정하지 않아요. 학생마다 다른 해법이 나오는 게 좋아요. 만든 뒤 <b>‘게임에서 풀어 보기’</b>로 풀리는지 먼저 확인해 주세요.</p>
+      <div class="row" style="margin-bottom:10px"><button class="primary" id="newTask">+ 새 과제</button></div>
+      <div class="form hidden" id="taskForm">
+        <div>
+          <div class="row">
+            <span class="muted">빠른 시작:</span>
+            <button class="small" data-preset="easy">쉬움</button>
+            <button class="small" data-preset="mid">보통</button>
+            <button class="small" data-preset="hard">어려움</button>
+          </div>
+          <label>과제 이름 (30자)</label><input type="text" id="tTitle" maxlength="30" placeholder="예: 마을을 잇는 다리">
+          <label>의뢰 내용 (학생에게 보이는 상황 설명, 300자)</label>
+          <textarea id="tBrief" rows="3" maxlength="300" placeholder="예: 강 건너 학교까지 트럭이 다닐 다리가 필요해요. 예산이 넉넉하지 않아요."></textarea>
+          <div class="row">
+            <div><label>강폭</label><select id="tSpan"></select></div>
+            <div><label>예산 (원, 0 = 무제한)</label><input type="number" id="tBudget" min="0" max="200000" step="500"></div>
+            <div><label>차량</label><select id="tVehicle"><option value="car">승용차</option><option value="truck">트럭 (무거움)</option></select></div>
+          </div>
+          <label>쓸 수 있는 재료</label>
+          <div class="inline">
+            <label><input type="checkbox" checked disabled> 도로</label>
+            <label><input type="checkbox" id="mWood"> 나무</label>
+            <label><input type="checkbox" id="mSteel"> 강철</label>
+            <label><input type="checkbox" id="mCable"> 케이블</label>
+            <label><input type="checkbox" id="tRigid"> 고정 이음</label>
+          </div>
+          <label>지형</label>
+          <div class="inline">
+            <label>강 속 교각 <select id="tPiers"><option>0</option><option>1</option><option>2</option><option>3</option></select>개</label>
+            <label><input type="checkbox" id="tLow"> 절벽 아래 고정점</label>
+            <label><input type="checkbox" id="tPylons"> 양쪽 높은 탑</label>
+          </div>
+          <div class="inline">
+            <label><input type="checkbox" id="tShip"> 배 통과 구역</label>
+            <label>폭 <input type="number" id="tShipW" min="4" max="30" step="1" style="width:70px">m</label>
+            <label>도로 아래 <input type="number" id="tShipC" min="0.5" max="5" step="0.5" style="width:70px">m 비우기</label>
+          </div>
+          <label>힌트 (학생이 버튼으로 하나씩 열어요. 비워 두면 힌트 없음)</label>
+          <input type="text" id="tH1" maxlength="120" placeholder="힌트 1 (막연하게)" style="margin-bottom:6px">
+          <input type="text" id="tH2" maxlength="120" placeholder="힌트 2" style="margin-bottom:6px">
+          <input type="text" id="tH3" maxlength="120" placeholder="힌트 3 (구체적으로)">
+          <div class="row" style="margin-top:12px">
+            <button class="primary" id="saveTask">저장</button>
+            <button id="cancelTask">취소</button>
+            <span class="err" id="taskErr"></span>
+          </div>
+        </div>
+        <div>
+          <label>미리 보기 (주황 = 고정점, 노란 빗금 = 배 통과 구역)</label>
+          <svg id="tPreview" viewBox="0 0 300 170"></svg>
+          <p class="muted" id="tSummary"></p>
+        </div>
+      </div>
+      <div id="tasks"></div>
     </div>
     <p class="err" id="detailErr"></p>
   </section>
@@ -140,6 +207,12 @@ const LEVELS = [
 ];
 const LEVEL_NO = Object.fromEntries(LEVELS.map(([id], i) => [id, i + 1]));
 const LEVEL_TITLE = Object.fromEntries(LEVELS);
+let tasks = [];
+// 단계·과제 이름 ("3단계 첫 번째 트러스" / "과제 · 마을을 잇는 다리")
+const levelName = id => {
+  if (id.startsWith("task:")) { const t = tasks.find(t => "task:" + t.id === id); return "과제 · " + (t ? t.title : "(지운 과제)"); }
+  return `${LEVEL_NO[id] || "?"}단계 ${LEVEL_TITLE[id] || id}`;
+};
 const BEAM_COLORS = ["#585a63", "#d1944f", "#cc5245", "#33384a"];
 
 const $ = id => document.getElementById(id);
@@ -245,7 +318,7 @@ $("archive").onclick = async () => {
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => setTab(b.dataset.tab));
 function setTab(t) {
   document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
-  for (const k of ["join", "progress", "subs"]) show("tab-" + k, k === t);
+  for (const k of ["join", "progress", "subs", "tasks"]) show("tab-" + k, k === t);
 }
 
 let students = [];
@@ -255,6 +328,10 @@ async function loadDetail() {
   const { data: st, error } = await sb.from("students").select("id,nickname,last_seen,locked_until,created_at").eq("class_id", cid).order("nickname");
   if (error) { $("detailErr").textContent = errText(error); return; }
   students = st;
+  const { data: tk, error: te } = await sb.from("tasks").select("id,title,brief,config,active,created_at").eq("class_id", cid).order("created_at");
+  if (te) { $("detailErr").textContent = errText(te); return; }
+  tasks = tk || [];
+  renderTasks();
   const ids = st.map(s => s.id);
   const nick = Object.fromEntries(st.map(s => [s.id, s.nickname]));
   const [d, a, s] = ids.length ? await Promise.all([
@@ -273,11 +350,13 @@ function renderProgress(st, designs, attempts) {
     if (d.hints_used) hints[d.student_id + "|" + d.level_id] = d.hints_used;
   }
   for (const a of attempts) { const k = a.student_id + "|" + a.level_id; tries[k] = (tries[k] || 0) + 1; }
-  const head = el("tr", {}, el("th", { text: "닉네임" }), ...LEVELS.map(([id, t], i) => el("th", { class: "lv", title: t, text: String(i + 1) })),
+  const cols = [...LEVELS.map(([id, t], i) => [id, t, String(i + 1)]),
+                ...tasks.map((t, i) => ["task:" + t.id, "과제 · " + t.title, "과제" + (i + 1)])];
+  const head = el("tr", {}, el("th", { text: "닉네임" }), ...cols.map(([id, t, label]) => el("th", { class: "lv", title: t, text: label })),
     el("th", { text: "완료" }), el("th", { text: "시도" }), el("th", { text: "최근 접속" }), el("th", { text: "" }));
   const rows = st.map(s => {
     let nDone = 0, nTry = 0;
-    const cells = LEVELS.map(([id, t]) => {
+    const cells = cols.map(([id, t]) => {
       const k = s.id + "|" + id, c = tries[k] || 0, h = hints[k] || 0; nTry += c;
       const hTxt = h ? ` · 힌트 ${h}개` : "";
       const badge = h ? el("span", { class: "h", text: String(h) }) : null;
@@ -289,7 +368,7 @@ function renderProgress(st, designs, attempts) {
     return el("tr", {},
       el("td", {}, el("a", { href: "#", onclick: e => { e.preventDefault(); showAttempts(s); }, text: s.nickname }), locked ? el("span", { class: "tag fail", style: "margin-left:6px", text: "잠김" }) : null),
       ...cells,
-      el("td", { text: `${nDone}/${LEVELS.length}` }), el("td", { text: String(nTry) }), el("td", { class: "muted", text: when(s.last_seen) }),
+      el("td", { text: `${nDone}/${cols.length}` }), el("td", { text: String(nTry) }), el("td", { class: "muted", text: when(s.last_seen) }),
       el("td", {}, el("button", { class: "small", onclick: () => resetPin(s), text: "숫자 다시 정하기" }), " ",
         el("button", { class: "small danger", onclick: () => removeStudent(s), text: "삭제" })));
   });
@@ -303,7 +382,7 @@ async function showAttempts(s) {
     .eq("student_id", s.id).order("created_at", { ascending: false }).limit(60);
   if (error) { $("detailErr").textContent = errText(error); return; }
   const t = el("table", {}, el("tr", {}, ...["시간", "단계", "결과", "비용", "가장 힘든 부재", "처음 부서진 곳", "부재 수", "연 힌트"].map(h => el("th", { text: h }))),
-    ...data.map(a => el("tr", {}, el("td", { text: when(a.created_at) }), el("td", { text: `${LEVEL_NO[a.level_id] || "?"} ${LEVEL_TITLE[a.level_id] || a.level_id}` }),
+    ...data.map(a => el("tr", {}, el("td", { text: when(a.created_at) }), el("td", { text: levelName(a.level_id) }),
       el("td", {}, el("span", { class: "tag " + (a.success ? "ok" : "fail"), text: a.success ? "성공" : "실패" })),
       el("td", { text: won(a.cost) }), el("td", { text: Math.round(a.max_stress * 100) + "%" }), el("td", { text: a.break_info || "" }), el("td", { text: String(a.beam_count) }), el("td", { text: a.hints_used ? String(a.hints_used) : "" }))));
   $("attempts").replaceChildren(el("h2", { style: "margin-top:20px", text: `${s.nickname} · 최근 시도 ${data.length}개 (설계 개선 과정)` }), t);
@@ -364,11 +443,147 @@ function renderSubs(subs, nick) {
     return el("div", { class: "sub" }, designSvg(s.design),
       el("div", {},
         el("div", { class: "row" }, el("b", { text: nick[s.student_id] || "?" }),
-          el("span", { text: `${LEVEL_NO[s.level_id] || "?"}단계 ${LEVEL_TITLE[s.level_id] || s.level_id}` }),
+          el("span", { text: levelName(s.level_id) }),
           el("span", { class: "tag " + (s.success ? "ok" : "fail"), text: s.success ? "성공" : "실패" }),
           el("span", { class: "muted", text: `${won(s.cost)} · 가장 힘든 부재 ${Math.round(s.max_stress * 100)}% · ${when(s.created_at)}` })),
         el("div", { class: "reason", text: s.reason || "(설계 이유 없음)" }),
         comment, el("div", { class: "row", style: "margin-top:6px" }, save, saved)));
+  }));
+}
+
+// ---------------------------------------------------------------- 과제 (조건 카드)
+const PRESETS = {
+  easy: { span: 12, budget: 6000, vehicle: "car", materials: ["road", "wood"], rigid: false, piers: 1, pylons: false, lowAnchors: false, ship: false, shipWidth: 6, shipClear: 1.5, hints: [] },
+  mid:  { span: 20, budget: 12000, vehicle: "car", materials: ["road", "wood", "steel"], rigid: false, piers: 0, pylons: false, lowAnchors: true, ship: false, shipWidth: 8, shipClear: 1.5, hints: [] },
+  hard: { span: 28, budget: 20000, vehicle: "truck", materials: ["road", "wood", "steel", "cable"], rigid: true, piers: 0, pylons: true, lowAnchors: false, ship: true, shipWidth: 12, shipClear: 2, hints: [] },
+};
+for (let w = 8; w <= 36; w += 2) $("tSpan").append(el("option", { value: String(w), text: w + "m" }));
+let editing = null; // 고치는 과제 id (새 과제면 null)
+
+function readForm() {
+  const mats = ["road"];
+  if ($("mWood").checked) mats.push("wood");
+  if ($("mSteel").checked) mats.push("steel");
+  if ($("mCable").checked) mats.push("cable");
+  return {
+    span: +$("tSpan").value, budget: Math.max(0, Math.min(200000, +$("tBudget").value || 0)), vehicle: $("tVehicle").value,
+    materials: mats, rigid: $("tRigid").checked, piers: +$("tPiers").value, pylons: $("tPylons").checked, lowAnchors: $("tLow").checked,
+    ship: $("tShip").checked, shipWidth: +$("tShipW").value || 8, shipClear: +$("tShipC").value || 1.5,
+    hints: [$("tH1").value, $("tH2").value, $("tH3").value].map(h => h.trim()).filter(Boolean),
+  };
+}
+function fillForm(c) {
+  $("tSpan").value = String(Math.max(8, Math.min(36, Math.round((c.span || 16) / 2) * 2)));
+  $("tBudget").value = c.budget ?? 10000; $("tVehicle").value = c.vehicle || "car";
+  const m = c.materials || [];
+  $("mWood").checked = m.includes("wood"); $("mSteel").checked = m.includes("steel"); $("mCable").checked = m.includes("cable");
+  $("tRigid").checked = !!c.rigid; $("tPiers").value = String(c.piers || 0); $("tPylons").checked = !!c.pylons; $("tLow").checked = !!c.lowAnchors;
+  $("tShip").checked = !!c.ship; $("tShipW").value = c.shipWidth || 8; $("tShipC").value = c.shipClear || 1.5;
+  const h = c.hints || []; $("tH1").value = h[0] || ""; $("tH2").value = h[1] || ""; $("tH3").value = h[2] || "";
+  drawPreview();
+}
+
+// 게임(Levels.FromTask)과 같은 규칙으로 지형 계산
+function layout(c) {
+  const half = Math.round(Math.max(8, Math.min(36, c.span)) / 2);
+  const anchors = [[-half, 0], [half, 0]], piers = [];
+  let lane = null;
+  if (c.ship) { const w = Math.max(4, Math.min(half * 2 - 4, c.shipWidth)); lane = [-w / 2, w / 2, -Math.max(0.5, Math.min(5, c.shipClear))]; }
+  const n = Math.max(0, Math.min(3, c.piers | 0));
+  for (let k = 1; k <= n; k++) {
+    const x = Math.round(-half + 2 * half * k / (n + 1));
+    if (lane && x > lane[0] - 1 && x < lane[1] + 1) continue;
+    piers.push(x); anchors.push([x, 0]);
+  }
+  if (c.lowAnchors) anchors.push([-half, -3], [half, -3]);
+  if (c.pylons) anchors.push([-half, 8], [half, 8]);
+  return { half, anchors, piers, lane };
+}
+function taskSvg(c) {
+  const { half, anchors, piers, lane } = layout(c);
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 300 170");
+  const W = half * 2 + 8, sc = 300 / W, X = x => (x + W / 2) * sc, Y = y => 70 - y * sc;
+  const add = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); svg.append(e); return e; };
+  add("rect", { x: 0, y: Y(-7.5), width: 300, height: 170, fill: "#bfe0f0" });
+  add("rect", { x: 0, y: Y(0), width: X(-half), height: 170, fill: "#c9a77c" });
+  add("rect", { x: X(half), y: Y(0), width: 300, height: 170, fill: "#c9a77c" });
+  if (lane) {
+    add("rect", { x: X(lane[0]), y: Y(lane[2]), width: (lane[1] - lane[0]) * sc, height: Y(-7.5) - Y(lane[2]), fill: "rgba(255,210,40,.35)", stroke: "#e0a800", "stroke-width": 1.5 });
+  }
+  for (const x of piers) add("rect", { x: X(x) - 3, y: Y(0), width: 6, height: Y(-7.5) - Y(0), fill: "#9c978f" });
+  if (c.pylons) for (const s of [-1, 1]) add("line", { x1: X(s * half), y1: Y(0), x2: X(s * half), y2: Y(8), stroke: "#8a857c", "stroke-width": 4 });
+  for (const [x, y] of anchors) add("circle", { cx: X(x), cy: Y(y), r: 4, fill: "#f39a2b", stroke: "#fff", "stroke-width": 1.5 });
+  add("text", { x: 150, y: 165, "text-anchor": "middle", "font-size": 11, fill: "#555" }).textContent = `강폭 ${half * 2}m`;
+  return svg;
+}
+const MAT = { road: "도로", wood: "나무", steel: "강철", cable: "케이블" };
+function summary(c) {
+  let s = `강폭 ${Math.round(c.span / 2) * 2}m · ${c.budget > 0 ? won(c.budget) : "예산 무제한"} · ${c.vehicle === "truck" ? "트럭" : "승용차"} · ${(c.materials || []).map(m => MAT[m]).join("·")}`;
+  if (c.rigid) s += " · 고정 이음";
+  const { piers } = layout(c);
+  if (piers.length) s += ` · 교각 ${piers.length}개`;
+  if (c.lowAnchors) s += " · 절벽 아래 고정점";
+  if (c.pylons) s += " · 높은 탑";
+  if (c.ship) s += ` · 배 통과 구역(폭 ${c.shipWidth}m)`;
+  if ((c.hints || []).length) s += ` · 힌트 ${c.hints.length}개`;
+  return s;
+}
+function drawPreview() {
+  const c = readForm();
+  $("tPreview").replaceWith(Object.assign(taskSvg(c), { id: "tPreview" }));
+  $("tSummary").textContent = summary(c);
+}
+$("taskForm").addEventListener("input", drawPreview);
+$("taskForm").addEventListener("change", drawPreview);
+document.querySelectorAll("[data-preset]").forEach(b => b.onclick = () => fillForm(PRESETS[b.dataset.preset]));
+
+function openForm(t) {
+  editing = t ? t.id : null;
+  $("tTitle").value = t ? t.title : ""; $("tBrief").value = t ? t.brief : "";
+  fillForm(t ? t.config : PRESETS.mid);
+  $("taskErr").textContent = "";
+  show("taskForm", true);
+  $("tTitle").focus();
+}
+$("newTask").onclick = () => openForm(null);
+$("cancelTask").onclick = () => show("taskForm", false);
+$("saveTask").onclick = async () => {
+  const title = $("tTitle").value.trim();
+  if (!title) { $("taskErr").textContent = "과제 이름을 넣어 주세요."; return; }
+  const row = { title, brief: $("tBrief").value.trim(), config: readForm() };
+  $("saveTask").disabled = true;
+  const { error } = editing
+    ? await sb.from("tasks").update(row).eq("id", editing)
+    : await sb.from("tasks").insert({ ...row, class_id: currentClass.id });
+  $("saveTask").disabled = false;
+  if (error) { $("taskErr").textContent = /too_many_tasks/.test(error.message) ? "반마다 과제는 30개까지예요." : errText(error); return; }
+  show("taskForm", false);
+  loadDetail();
+};
+
+function renderTasks() {
+  if (!tasks.length) { $("tasks").replaceChildren(el("p", { class: "muted", text: "아직 과제가 없어요. ‘+ 새 과제’로 만들어 보세요." })); return; }
+  $("tasks").replaceChildren(...tasks.map((t, i) => {
+    const toggle = el("button", { class: "small", text: t.active ? "학생에게 숨기기" : "학생에게 보이기", onclick: async () => {
+      const { error } = await sb.from("tasks").update({ active: !t.active }).eq("id", t.id);
+      if (error) $("detailErr").textContent = errText(error); else loadDetail();
+    } });
+    const del = el("button", { class: "small danger", text: "삭제", onclick: async () => {
+      if (!confirm(`‘${t.title}’ 과제를 지울까요? 학생들의 이 과제 설계·기록은 남지만 과제 이름이 안 보이게 돼요.`)) return;
+      const { error } = await sb.from("tasks").delete().eq("id", t.id);
+      if (error) $("detailErr").textContent = errText(error); else loadDetail();
+    } });
+    return el("div", { class: "task" + (t.active ? "" : " off") }, taskSvg(t.config || {}),
+      el("div", {},
+        el("div", { class: "row" }, el("b", { text: `과제${i + 1} · ${t.title}` }),
+          el("span", { class: "tag " + (t.active ? "ok" : "fail"), text: t.active ? "학생에게 보임" : "숨김" })),
+        el("div", { class: "reason", text: t.brief || "(의뢰 내용 없음)" }),
+        el("div", { class: "muted", text: summary(t.config || {}) }),
+        el("div", { class: "row", style: "margin-top:8px" },
+          el("a", { href: GAME_URL + "?task=" + t.id, target: "_blank", rel: "noopener", text: "게임에서 풀어 보기 ↗" }),
+          el("button", { class: "small", text: "고치기", onclick: () => openForm(t) }), toggle, del)));
   }));
 }
 
