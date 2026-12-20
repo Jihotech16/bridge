@@ -110,7 +110,7 @@
     </div>
 
     <div id="tab-progress" class="hidden">
-      <p class="muted">초록 = 완료(최저 비용), 노랑 = 시도 중(시험 주행 횟수), 회색 = 아직, 주황 숫자 = 조건형 단계(5~10단계)에서 연 힌트 수. 학생 이름을 누르면 최근 시도를 볼 수 있어요.</p>
+      <p class="muted">초록 = 완료(최저 비용), 노랑 = 시도 중(시험 주행 횟수), 회색 = 아직, 주황 숫자 = 조건형 단계(5~11단계)에서 연 힌트 수. 학생 이름을 누르면 최근 시도를 볼 수 있어요.</p>
       <div class="scroll"><table id="progress"></table></div>
       <div id="attempts"></div>
     </div>
@@ -135,7 +135,8 @@ const LEVELS = [
   ["girder-warmup","기둥 다리 (몸풀기)"], ["girder-wide","넓어진 기둥 사이"], ["truss-first","첫 번째 트러스"],
   ["truss","트러스교"], ["arch","깊은 협곡 (아치교)"], ["cable-stayed","탑이 선 넓은 계곡 (사장교)"],
   ["suspension","가장 넓은 강 (현수교)"], ["cantilever","케이블 없는 물길 (캔틸레버교)"],
-  ["rigid-frame","물속 기초 두 개 (라멘교)"], ["rock-pier","바위섬이 있는 강 (교각)"], ["sandbox","자유 설계"],
+  ["rigid-frame","물속 기초 두 개 (라멘교)"], ["rock-pier","바위섬이 있는 강 (교각)"],
+  ["ship-lane","배가 다니는 강 (하로교)"], ["sandbox","자유 설계"],
 ];
 const LEVEL_NO = Object.fromEntries(LEVELS.map(([id], i) => [id, i + 1]));
 const LEVEL_TITLE = Object.fromEntries(LEVELS);
