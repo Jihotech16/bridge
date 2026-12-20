@@ -1,5 +1,5 @@
 // 다리 만들기 교실 · 오프라인 대비 (네트워크 먼저)
-const cacheName = "bridge-20261220094406";
+const cacheName = "bridge-20261220100823";
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== cacheName) await caches.delete(k);

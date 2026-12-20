@@ -99,6 +99,7 @@
       <h2 id="className" style="margin:0"></h2>
       <div class="row">
         <button class="small" id="refresh">새로 고침</button>
+        <button class="small" id="gallery" title="켜면 같은 반 학생들이 서로의 성공한 제출 설계를 게임의 ‘반 갤러리’에서 보고 좋아요를 누를 수 있어요"></button>
         <button class="small" id="archive"></button>
         <button class="small" id="back">← 반 목록</button>
       </div>
@@ -300,6 +301,8 @@ function openClass(c) {
   currentClass = c;
   $("className").textContent = c.name;
   $("archive").textContent = c.archived ? "보관 풀기" : "반 보관 (참여 막기)";
+  $("gallery").textContent = c.gallery_open ? "반 갤러리: 열림 (닫기)" : "반 갤러리: 닫힘 (열기)";
+  $("gallery").classList.toggle("primary", !!c.gallery_open);
   $("bigCode").textContent = c.code;
   const url = GAME_URL + "?class=" + c.code;
   $("joinUrl").textContent = url;
@@ -310,6 +313,13 @@ function openClass(c) {
 }
 $("back").onclick = () => { currentClass = null; refreshAuth(); };
 $("refresh").onclick = () => loadDetail();
+$("gallery").onclick = async () => {
+  const { data, error } = await sb.from("classes").update({ gallery_open: !currentClass.gallery_open }).eq("id", currentClass.id).select().single();
+  if (error) { $("detailErr").textContent = errText(error); return; }
+  currentClass = data;
+  $("gallery").textContent = data.gallery_open ? "반 갤러리: 열림 (닫기)" : "반 갤러리: 닫힘 (열기)";
+  $("gallery").classList.toggle("primary", !!data.gallery_open);
+};
 $("archive").onclick = async () => {
   const { data, error } = await sb.from("classes").update({ archived: !currentClass.archived }).eq("id", currentClass.id).select().single();
   if (error) { $("detailErr").textContent = errText(error); return; }
@@ -337,7 +347,7 @@ async function loadDetail() {
   const [d, a, s] = ids.length ? await Promise.all([
     sb.from("designs").select("student_id,level_id,cleared,best_cost,hints_used,updated_at").in("student_id", ids),
     sb.from("attempts").select("student_id,level_id,success").in("student_id", ids).limit(10000),
-    sb.from("submissions").select("id,student_id,level_id,design,success,cost,max_stress,reason,teacher_comment,created_at").in("student_id", ids).order("created_at", { ascending: false }),
+    sb.from("submissions").select("id,student_id,level_id,design,success,cost,max_stress,reason,teacher_comment,hidden,created_at,likes(count)").in("student_id", ids).order("created_at", { ascending: false }),
   ]) : [{ data: [] }, { data: [] }, { data: [] }];
   renderProgress(st, d.data || [], a.data || []);
   renderSubs(s.data || [], nick);
@@ -459,6 +469,14 @@ function renderSubs(subs, nick) {
           el("span", { class: "muted", text: `${won(s.cost)} · 가장 힘든 부재 ${Math.round(s.max_stress * 100)}% · ${when(s.created_at)}` })),
         el("div", { class: "reason", text: s.reason || "(설계 이유 없음)" }),
         comment, el("div", { class: "row", style: "margin-top:6px" }, save, saved,
+          s.success ? el("button", { class: "small", text: s.hidden ? "갤러리에 다시 보이기" : "갤러리에서 숨기기", onclick: async (ev) => {
+            const { error } = await sb.from("submissions").update({ hidden: !s.hidden }).eq("id", s.id);
+            if (error) { saved.textContent = errText(error); return; }
+            s.hidden = !s.hidden;
+            ev.target.textContent = s.hidden ? "갤러리에 다시 보이기" : "갤러리에서 숨기기";
+            saved.textContent = s.hidden ? " 갤러리에서 숨겼어요" : " 갤러리에 보여요";
+          } }) : "",
+          s.success ? el("span", { class: "muted", text: `♥ ${s.likes?.[0]?.count ?? 0}` + (s.hidden ? " · 숨김" : "") }) : "",
           el("a", { href: drawingUrl(s, nick), target: "_blank", rel: "noopener", text: "도면·재료표 인쇄 ↗" }))));
   }));
 }
