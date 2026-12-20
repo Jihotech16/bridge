@@ -49,6 +49,17 @@
   .tag.ok { background:#d8f0df; color:var(--green); } .tag.fail { background:#fbe3df; color:var(--red); }
   .reason { white-space:pre-wrap; background:#faf7f1; border-radius:8px; padding:8px 10px; margin:6px 0; }
   .hidden { display:none !important; }
+  .rank-sum td, .rank-sum th { padding:6px 10px; }
+  .rank-sum tr.pick { background:#fff4d6; }
+  .rank-sum tr { cursor:pointer; }
+  .ranks { width:100%; border-collapse:collapse; margin-top:10px; }
+  .ranks th, .ranks td { padding:8px 10px; border-bottom:1px solid var(--line); text-align:left; }
+  .ranks .r1 { color:#b8860b; font-weight:800; } .ranks .r2 { color:#7d8590; font-weight:800; } .ranks .r3 { color:#a0522d; font-weight:800; }
+  .ranks svg { width:240px; height:130px; background:#eef6fb; border-radius:8px; display:block; margin-top:6px; }
+  #tab-rank.big .ranks { font-size:30px; } #tab-rank.big .ranks th { font-size:20px; }
+  #tab-rank.big .ranks tr.more, #tab-rank.big .rank-sum, #tab-rank.big .rank-tools, #tab-rank.big .ranks .act { display:none; }
+  #tab-rank.big #rankTitle { font-size:40px; text-align:center; }
+  #rankBigOff { display:none; } #tab-rank.big #rankBigOff { display:inline-block; }
   .scroll { overflow-x:auto; }
   #qr { display:block; margin:6px auto; }
   .task { display:grid; grid-template-columns: 300px 1fr; gap:16px; border-top:1px solid var(--line); padding:14px 0; }
@@ -109,6 +120,7 @@
       <button data-tab="progress">진행 현황</button>
       <button data-tab="subs">제출물</button>
       <button data-tab="tasks">과제 (조건 카드)</button>
+      <button data-tab="rank">단계별 순위</button>
     </div>
 
     <div id="tab-join">
@@ -123,6 +135,18 @@
       <p class="muted">초록 = 완료(최저 비용), 노랑 = 시도 중(시험 주행 횟수), 회색 = 아직, 주황 숫자 = 조건형 단계(5~11단계)에서 연 힌트 수. 학생 이름을 누르면 최근 시도를 볼 수 있어요.</p>
       <div class="scroll"><table id="progress"></table></div>
       <div id="attempts"></div>
+    </div>
+
+    <div id="tab-rank" class="hidden">
+      <p class="muted rank-tools">학생마다 그 단계에서 <b>가장 싸게 성공한 시도</b> 하나로 순위를 매겨요(제출 안 한 성공도 포함). 비용이 같으면 가장 힘든 부재가 덜 힘든 쪽이 앞이에요.
+        학생 게임의 순위는 ‘반 갤러리’를 열었을 때만 5위까지 보이지만, 이 화면은 갤러리와 상관없이 전체가 보여요. 단계 줄을 누르면 아래에 순위가 나와요.</p>
+      <div class="scroll"><table class="rank-sum" id="rankSum"></table></div>
+      <div class="row rank-tools" style="margin-top:14px">
+        <button class="small" id="rankBig" title="교실 화면에 띄우기 좋게 5위까지 크게 보여요">발표용 크게 보기 (5위까지)</button>
+      </div>
+      <h3 id="rankTitle" style="margin:14px 0 0"></h3>
+      <button class="small" id="rankBigOff">← 크게 보기 끝내기</button>
+      <table class="ranks" id="ranks"></table>
     </div>
 
     <div id="tab-subs" class="hidden">
@@ -328,7 +352,7 @@ $("archive").onclick = async () => {
 document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => setTab(b.dataset.tab));
 function setTab(t) {
   document.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === t));
-  for (const k of ["join", "progress", "subs", "tasks"]) show("tab-" + k, k === t);
+  for (const k of ["join", "progress", "subs", "tasks", "rank"]) show("tab-" + k, k === t);
 }
 
 let students = [];
@@ -346,10 +370,11 @@ async function loadDetail() {
   const nick = Object.fromEntries(st.map(s => [s.id, s.nickname]));
   const [d, a, s] = ids.length ? await Promise.all([
     sb.from("designs").select("student_id,level_id,cleared,best_cost,hints_used,updated_at").in("student_id", ids),
-    sb.from("attempts").select("student_id,level_id,success").in("student_id", ids).limit(10000),
+    sb.from("attempts").select("id,student_id,level_id,success,cost,max_stress,beam_count,created_at").in("student_id", ids).order("created_at").limit(20000),
     sb.from("submissions").select("id,student_id,level_id,design,success,cost,max_stress,reason,teacher_comment,hidden,created_at,likes(count)").in("student_id", ids).order("created_at", { ascending: false }),
   ]) : [{ data: [] }, { data: [] }, { data: [] }];
   renderProgress(st, d.data || [], a.data || []);
+  buildRankings(a.data || [], nick);
   renderSubs(s.data || [], nick);
 }
 
@@ -410,6 +435,77 @@ async function removeStudent(s) {
   const { error } = await sb.from("students").delete().eq("id", s.id);
   if (error) alert(errText(error)); else loadDetail();
 }
+
+// ---------------------------------------------------------------- 단계별 순위
+let rankData = {}, rankLevel = null, rankNick = {};
+function buildRankings(attempts, nick) {
+  rankNick = nick;
+  const tries = {}, best = {};
+  for (const a of attempts) {
+    const k = a.level_id + "|" + a.student_id;
+    tries[k] = (tries[k] || 0) + 1;
+    if (!a.success) continue;
+    const b = best[k];
+    if (!b || a.cost < b.cost || (a.cost === b.cost && a.max_stress < b.max_stress))
+      best[k] = { ...a, triesToFirst: b ? b.triesToFirst : tries[k] };
+  }
+  rankData = {};
+  for (const [k, b] of Object.entries(best)) {
+    b.tries = tries[k];
+    (rankData[b.level_id] ||= []).push(b);
+  }
+  for (const list of Object.values(rankData)) {
+    list.sort((x, y) => x.cost - y.cost || x.max_stress - y.max_stress || new Date(x.created_at) - new Date(y.created_at));
+    list.forEach((r, i) => { const p = list[i - 1]; r.rank = p && p.cost === r.cost && p.max_stress === r.max_stress ? p.rank : i + 1; });
+  }
+  const cols = [...LEVELS.filter(([id]) => id !== "sandbox").map(([id]) => id), ...tasks.map(t => "task:" + t.id)];
+  if (!rankLevel || !cols.includes(rankLevel)) rankLevel = cols.find(id => rankData[id]) || cols[0];
+  const nStudents = Object.keys(nick).length;
+  $("rankSum").replaceChildren(
+    el("tr", {}, el("th", { text: "단계" }), el("th", { text: "성공한 학생" }), el("th", { text: "반 최저 비용" }), el("th", { text: "1위" })),
+    ...cols.map(id => {
+      const list = rankData[id] || [], top = list[0];
+      return el("tr", { class: id === rankLevel ? "pick" : "", onclick: () => { rankLevel = id; buildRankings(attempts, nick); } },
+        el("td", { text: levelName(id) }),
+        el("td", { text: `${list.length} / ${nStudents}명` }),
+        el("td", { text: top ? won(top.cost) : "-" }),
+        el("td", { text: top ? list.filter(r => r.rank === 1).map(r => nick[r.student_id] || "?").join(", ") : "-" }));
+    }));
+  renderRanks();
+}
+function renderRanks() {
+  const list = rankData[rankLevel] || [];
+  $("rankTitle").textContent = levelName(rankLevel || "") + " · 최저 비용 순위";
+  if (!list.length) { $("ranks").replaceChildren(el("tr", {}, el("td", { class: "muted", text: "아직 이 단계를 성공한 학생이 없어요." }))); return; }
+  const medal = r => r.rank <= 3 ? "r" + r.rank : "";
+  $("ranks").replaceChildren(
+    el("tr", {}, el("th", { text: "순위" }), el("th", { text: "닉네임" }), el("th", { text: "비용" }), el("th", { text: "가장 힘든 부재" }),
+      el("th", { text: "부재 수" }), el("th", { class: "act", text: "시도 (첫 성공까지)" }), el("th", { class: "act", text: "최저 기록 때" }), el("th", { class: "act", text: "" })),
+    ...list.map(r => {
+      const box = el("div");
+      const view = el("button", { class: "small", text: "설계 보기", onclick: async () => {
+        if (box.firstChild) { box.replaceChildren(); view.textContent = "설계 보기"; return; }
+        view.disabled = true;
+        const { data, error } = await sb.from("attempts").select("level_id,student_id,cost,design").eq("id", r.id).single();
+        view.disabled = false;
+        if (error) { box.replaceChildren(el("span", { class: "err", text: errText(error) })); return; }
+        box.replaceChildren(designSvg(data.design), el("a", { href: drawingUrl(data, rankNick), target: "_blank", text: "도면·재료표 인쇄" }));
+        view.textContent = "접기";
+      } });
+      return el("tr", { class: r.rank > 5 ? "more" : "" },
+        el("td", { class: medal(r), text: r.rank + "위" }),
+        el("td", { class: medal(r), text: rankNick[r.student_id] || "?" }),
+        el("td", { text: won(r.cost) }),
+        el("td", { text: Math.round(r.max_stress * 100) + "%" }),
+        el("td", { text: String(r.beam_count) }),
+        el("td", { class: "act", text: `${r.tries}번 (${r.triesToFirst}번째)` }),
+        el("td", { class: "act muted", text: when(r.created_at) }),
+        el("td", { class: "act" }, view, box));
+    }));
+}
+$("rankBig").onclick = () => { $("tab-rank").classList.add("big"); document.documentElement.requestFullscreen?.().catch(() => {}); };
+$("rankBigOff").onclick = () => { $("tab-rank").classList.remove("big"); if (document.fullscreenElement) document.exitFullscreen(); };
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) $("tab-rank").classList.remove("big"); });
 
 // ---------------------------------------------------------------- 제출물
 function designSvg(d) {
