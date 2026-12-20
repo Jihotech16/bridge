@@ -433,7 +433,7 @@ function designSvg(d) {
 function renderSubs(subs, nick) {
   if (!subs.length) { $("subs").replaceChildren(el("p", { class: "muted", text: "아직 제출이 없어요. 학생이 시험 주행 결과 화면에서 ‘선생님께 제출’을 누르면 여기에 보여요." })); return; }
   $("subs").replaceChildren(...subs.map(s => {
-    const comment = el("textarea", { rows: "2", maxlength: "400", placeholder: "학생에게 남길 의견 (학생 게임에는 아직 안 보여요)", style: "width:100%" });
+    const comment = el("textarea", { rows: "2", maxlength: "400", placeholder: "학생에게 남길 의견 (저장하면 학생 게임 메뉴의 ‘선생님 의견’과 그 단계 화면에 보여요)", style: "width:100%" });
     comment.value = s.teacher_comment || "";
     const saved = el("span", { class: "muted" });
     const save = el("button", { class: "small", text: "의견 저장", onclick: async () => {
