@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>다리 도면 · 재료표</title>
+<style>
+  :root { --ink:#1f2433; --dim:#6b7285; --line:#d9d4ca; --orange:#f08a24; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; color:var(--ink); background:#efece6; }
+  .bar { position:sticky; top:0; z-index:2; display:flex; gap:10px; flex-wrap:wrap; align-items:center; padding:10px 16px; background:#1f2433; color:#fff; }
+  .bar select, .bar button, .bar input { font:inherit; font-size:15px; padding:7px 12px; border-radius:10px; border:0; }
+  .bar button.primary { background:#f0b429; color:#1f2433; font-weight:700; cursor:pointer; }
+  .bar .hint { color:#c9cfdd; font-size:13px; }
+  .sheet { width:297mm; min-height:210mm; margin:14px auto; background:#fff; padding:10mm 10mm 8mm; box-shadow:0 2px 12px rgba(0,0,0,.12); }
+  h1 { font-size:20px; margin:0; }
+  .meta { display:flex; gap:18px; flex-wrap:wrap; font-size:13px; color:var(--dim); margin:4px 0 8px; }
+  .meta b { color:var(--ink); }
+  .drawing { border:1px solid var(--line); border-radius:4px; overflow:hidden; }
+  .drawing svg { display:block; }
+  .legend { display:flex; gap:16px; flex-wrap:wrap; font-size:12px; margin:6px 0 0; align-items:center; }
+  .legend svg { vertical-align:middle; }
+  table { border-collapse:collapse; width:100%; font-size:12px; }
+  th, td { border:1px solid var(--line); padding:3px 6px; text-align:center; }
+  th { background:#f6f3ee; font-weight:600; }
+  td.l { text-align:left; }
+  .cols { display:grid; grid-template-columns: 1.25fr 1fr; gap:10mm; margin-top:6mm; }
+  h2 { font-size:15px; margin:0 0 4px; }
+  .note { font-size:11px; color:var(--dim); margin-top:6px; line-height:1.5; }
+  .mat input { width:100%; border:0; border-bottom:1px dashed #bbb; font:inherit; font-size:12px; padding:1px 2px; background:transparent; }
+  .err { max-width:600px; margin:60px auto; background:#fff; padding:24px; border-radius:12px; }
+  .page2 { page-break-before: always; }
+  @page { size: A4 landscape; margin: 0; }
+  @media print {
+    body { background:#fff; }
+    .bar { display:none; }
+    .sheet { margin:0; box-shadow:none; }
+    .mat input { border:0; }
+  }
+</style>
+</head>
+<body>
+<div class="bar">
+  <b>도면 · 재료표</b>
+  <label>모형 축척 <select id="scale"></select></label>
+  <button class="primary" id="print">인쇄하기</button>
+  <span class="hint">인쇄 창에서 <b>가로 방향</b>, 배율 <b>‘실제 크기(100%)’</b>로 하면 도면 길이를 자로 재서 그대로 쓸 수 있어요.</span>
+</div>
+<div id="root"></div>
+<script>
+// 데이터는 주소의 # 뒤에만 있어요 (서버로 보내지지 않음).
+// 형식: base64url(JSON) — { v:1, t:"단계 이름", who:"닉네임", c:비용, n:[[x,y,고정점?1:0,고정이음?1:0],...], b:[[i,j,재료],...], p:[도로,나무,강철,케이블 원/m, 고정 이음 원] }
+const MAT = [
+  { name: "도로",   color: "#4a4f5c", width: 3.2, dash: "",      model: "우드락·두꺼운 종이 띠 (폭 2cm)" },
+  { name: "나무",   color: "#b9773a", width: 2.2, dash: "",      model: "나무젓가락·아이스크림 막대" },
+  { name: "강철",   color: "#c0392b", width: 2.2, dash: "",      model: "대나무 꼬치·사각 막대 (두 겹)" },
+  { name: "케이블", color: "#2c6fb7", width: 1.1, dash: "4 2.5", model: "실·낚싯줄 (당기는 힘만)" },
+];
+const DEFAULT_PRICE = [100, 80, 200, 120, 150];
+
+function decode() {
+  try {
+    let s = location.hash.slice(1);
+    if (!s) return null;
+    s = s.replace(/-/g, "+").replace(/_/g, "/");
+    while (s.length % 4) s += "=";
+    const bytes = Uint8Array.from(atob(s), c => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch (e) { return null; }
+}
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) { if (k === "text") e.textContent = v; else e.setAttribute(k, v); }
+  e.append(...kids);
+  return e;
+};
+const NS = "http://www.w3.org/2000/svg";
+const sv = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
+const fmt = (v, d = 2) => (Math.round(v * 10 ** d) / 10 ** d).toLocaleString("ko-KR", { maximumFractionDigits: d });
+const label = i => { let s = ""; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+
+const data = decode();
+const root = document.getElementById("root");
+if (!data || !Array.isArray(data.n) || !Array.isArray(data.b)) {
+  root.append(el("div", { class: "err" },
+    el("h2", { text: "도면 정보를 찾지 못했어요" }),
+    el("p", { text: "게임의 시험 주행 결과 화면이나 교사 화면의 제출물에서 ‘도면·재료표’를 눌러 열어 주세요." })));
+  document.querySelector(".bar").style.display = "none";
+} else {
+  const price = Array.isArray(data.p) && data.p.length >= 5 ? data.p : DEFAULT_PRICE;
+  // 연결점: 왼쪽→오른쪽, 아래→위 순서로 A, B, C…
+  const nodes = data.n.map(([x, y, a, r], i) => ({ i, x, y, anchor: !!a, rigid: !!r }));
+  const order = [...nodes].sort((p, q) => p.x - q.x || p.y - q.y);
+  order.forEach((n, k) => n.name = label(k));
+  const beams = data.b.filter(([i, j, t]) => nodes[i] && nodes[j] && MAT[t]).map(([i, j, t]) => {
+    const a = nodes[i], b = nodes[j];
+    const [p, q] = a.x < b.x || (a.x === b.x && a.y < b.y) ? [a, b] : [b, a];
+    return { a: p, b: q, t, len: Math.hypot(b.x - a.x, b.y - a.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+  });
+  // 부재 번호: 재료 순서, 그다음 왼쪽부터
+  beams.sort((p, q) => p.t - q.t || p.mx - q.mx || p.my - q.my);
+  beams.forEach((b, k) => b.no = k + 1);
+
+  const xs = nodes.map(n => n.x), ys = nodes.map(n => n.y);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const ground = nodes.filter(n => n.anchor && Math.abs(n.y) < 0.01).map(n => Math.abs(n.x));
+  const half = ground.length ? Math.max(...ground) : null;   // 절벽 끝 (다리 양 끝)
+  const spanM = half ? half * 2 : maxX - minX;
+
+  // 도면 범위 (m)
+  const pad = 1.2;
+  const x0 = minX - pad, x1 = maxX + pad, y0 = Math.min(minY, 0) - pad, y1 = maxY + pad + 0.8;
+  const widthM = x1 - x0, heightM = y1 - y0;
+  // A4 가로 한 장에 들어가는 도면 크기 (mm). 더 크면 10mm씩 겹쳐 여러 장으로 나눠 인쇄
+  const TW = 270, TH = 165, OV = 10;
+  const nCols = s => Math.max(1, Math.ceil((widthM * s * 10 - OV) / (TW - OV)));
+  const nRows = s => Math.max(1, Math.ceil((heightM * s * 10 - OV) / (TH - OV)));
+  const scales = [5, 4, 3, 2.5, 2, 1.5, 1, 0.75, 0.5];   // 게임 1m = 모형 cm
+  const fit = scales.find(s => nCols(s) * nRows(s) === 1) || 0.5;
+  const sel = document.getElementById("scale");
+  for (const s of scales) {
+    const pages = nCols(s) * nRows(s);
+    sel.append(el("option", { value: s, text: `1m → ${s}cm (모형 ${fmt(spanM * s, 0)}cm · ${pages > 1 ? `A4 ${pages}장 이어 붙이기` : "A4 1장"})` }));
+  }
+  sel.value = String(fit);
+
+  // 도면 SVG: 단위 = 모형 mm (mm = 게임 1m 당 mm)
+  function buildSvg(mm, cm) {
+    const W = widthM * mm, H = heightM * mm;
+    const svg = sv("svg", { width: W + "mm", height: H + "mm", viewBox: `0 0 ${W} ${H}` });
+    const X = x => (x - x0) * mm, Y = y => (y1 - y) * mm;
+    const k = Math.max(0.6, Math.min(1.4, mm / 12));   // 글자·선 굵기 보정
+    for (let gx = Math.ceil(x0); gx <= x1; gx++) svg.append(sv("line", { x1: X(gx), y1: 0, x2: X(gx), y2: H, stroke: "#eee", "stroke-width": 0.25 }));
+    for (let gy = Math.ceil(y0); gy <= y1; gy++) svg.append(sv("line", { x1: 0, y1: Y(gy), x2: W, y2: Y(gy), stroke: "#eee", "stroke-width": 0.25 }));
+    if (half) {
+      for (const sgn of [-1, 1]) {
+        const xa = sgn < 0 ? x0 : half, xb = sgn < 0 ? -half : x1;
+        svg.append(sv("rect", { x: X(xa), y: Y(0), width: (xb - xa) * mm, height: H - Y(0), fill: "#efe3d0" }));
+        svg.append(sv("line", { x1: X(xa), y1: Y(0), x2: X(xb), y2: Y(0), stroke: "#8a6a45", "stroke-width": 0.6 }));
+        svg.append(sv("line", { x1: X(sgn * half), y1: Y(0), x2: X(sgn * half), y2: H, stroke: "#8a6a45", "stroke-width": 0.6 }));
+      }
+    }
+    for (const b of beams) {
+      const m = MAT[b.t];
+      svg.append(sv("line", { x1: X(b.a.x), y1: Y(b.a.y), x2: X(b.b.x), y2: Y(b.b.y), stroke: m.color, "stroke-width": m.width * k * 0.6,
+        "stroke-linecap": "round", "stroke-dasharray": m.dash ? m.dash.split(" ").map(v => v * k).join(" ") : "" }));
+    }
+    for (const b of beams) {
+      svg.append(sv("circle", { cx: X(b.mx), cy: Y(b.my), r: 2.1 * k, fill: "#fff", stroke: MAT[b.t].color, "stroke-width": 0.35 }));
+      const t = sv("text", { x: X(b.mx), y: Y(b.my) + 0.95 * k, "text-anchor": "middle", "font-size": 2.6 * k, fill: "#1f2433", "font-weight": 700 });
+      t.textContent = b.no; svg.append(t);
+    }
+    for (const n of nodes) {
+      if (n.anchor) {
+        const s = 2.2 * k;
+        svg.append(sv("path", { d: `M${X(n.x)},${Y(n.y)} l${-s},${s * 1.5} h${s * 2} z`, fill: "#f08a24", stroke: "#7a3f00", "stroke-width": 0.3 }));
+        if (n.rigid) svg.append(sv("rect", { x: X(n.x) - 1 * k, y: Y(n.y) - 1 * k, width: 2 * k, height: 2 * k, fill: "#f3c24f", stroke: "#1f2433", "stroke-width": 0.3 }));
+      } else if (n.rigid) {
+        svg.append(sv("rect", { x: X(n.x) - 1.3 * k, y: Y(n.y) - 1.3 * k, width: 2.6 * k, height: 2.6 * k, fill: "#f3c24f", stroke: "#1f2433", "stroke-width": 0.35 }));
+      } else {
+        svg.append(sv("circle", { cx: X(n.x), cy: Y(n.y), r: 1.1 * k, fill: "#fff", stroke: "#1f2433", "stroke-width": 0.35 }));
+      }
+      const t = sv("text", { x: X(n.x) + 1.6 * k, y: Y(n.y) - 1.6 * k, "font-size": 2.4 * k, fill: "#555" });
+      t.textContent = n.name; svg.append(t);
+    }
+    if (half) {
+      const yd = Y(maxY) - 5 * k;   // 다리 위쪽에 전체 길이
+      svg.append(sv("line", { x1: X(-half), y1: yd, x2: X(half), y2: yd, stroke: "#1f2433", "stroke-width": 0.3 }));
+      for (const xx of [-half, half]) svg.append(sv("line", { x1: X(xx), y1: yd - 1.5 * k, x2: X(xx), y2: yd + 1.5 * k, stroke: "#1f2433", "stroke-width": 0.3 }));
+      const t = sv("text", { x: X(0), y: yd - 1 * k, "text-anchor": "middle", "font-size": 2.6 * k, fill: "#1f2433" });
+      t.textContent = `${fmt(spanM, 1)}m (모형 ${fmt(spanM * cm, 1)}cm)`; svg.append(t);
+    }
+    return { svg, W, H };
+  }
+
+  function render() {
+    const cm = +sel.value;                 // 게임 1m = 모형 cm
+    const mm = cm * 10;                    // 게임 1m = 모형 mm (도면 단위)
+    root.replaceChildren();
+
+    // ---------------- 1쪽: 도면
+    const s1 = el("div", { class: "sheet" });
+    s1.append(el("h1", { text: `🌉 다리 도면 — ${data.t || "다리"}` }));
+    const meta = el("div", { class: "meta" });
+    const totalCost = beams.reduce((s, b) => s + b.len * price[b.t], 0) + nodes.filter(n => n.rigid).length * price[4];
+    meta.append(
+      el("span", {}, "설계: ", el("b", { text: data.who || "__________" })),
+      el("span", {}, "다리 길이: ", el("b", { text: `${fmt(spanM, 1)}m → 모형 ${fmt(spanM * cm, 1)}cm` })),
+      el("span", {}, "축척: ", el("b", { text: `게임 1m = 모형 ${cm}cm` })),
+      el("span", {}, "게임 비용: ", el("b", { text: Math.round(data.c ?? totalCost).toLocaleString("ko-KR") + "원" })),
+      el("span", {}, "날짜: ", el("b", { text: new Date().toLocaleDateString("ko-KR") })));
+    s1.append(meta);
+
+    const { svg, W, H } = buildSvg(mm, cm);
+    const nc = nCols(cm), nr = nRows(cm), tiles = nc * nr;
+    const box = el("div", { class: "drawing" });
+    if (tiles === 1) box.append(svg);
+    else {
+      // 1쪽에는 줄인 전체 그림 + 나눠 인쇄한 장 번호
+      const o = buildSvg(fit * 10, cm), f = fit / cm;
+      for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) {
+        const tx = c * (TW - OV) * f, ty = r * (TH - OV) * f;
+        o.svg.append(sv("rect", { x: tx, y: ty, width: TW * f, height: TH * f, fill: "none", stroke: "#2c6fb7", "stroke-width": 0.5, "stroke-dasharray": "3 2" }));
+        const t = sv("text", { x: tx + 3, y: ty + 7, "font-size": 5, fill: "#2c6fb7", "font-weight": 700 });
+        t.textContent = r * nc + c + 1; o.svg.append(t);
+      }
+      box.append(o.svg);
+    }
+    s1.append(box);
+    // 축척 막대: 인쇄 후 자로 재서 5cm면 실제 크기로 나온 것
+    const bar = sv("svg", { width: "60mm", height: "8mm", viewBox: "0 0 60 8" });
+    bar.append(sv("rect", { x: 0, y: 1, width: 50, height: 2, fill: "#1f2433" }));
+    for (let i = 0; i <= 5; i++) bar.append(sv("rect", { x: i * 10 - (i === 5 ? 0.4 : 0), y: 0, width: 0.4, height: 4, fill: "#1f2433" }));
+    const bt = sv("text", { x: 0, y: 7.5, "font-size": 2.8, fill: "#1f2433" }); bt.textContent = `0 ─ 5cm (게임 ${fmt(5 / cm, 2)}m)`;
+    bar.append(bt);
+    // 범례
+    const lg = el("div", { class: "legend" });
+    const used = [...new Set(beams.map(b => b.t))];
+    for (const t of used) {
+      const m = MAT[t], ic = sv("svg", { width: 34, height: 10 });
+      ic.append(sv("line", { x1: 2, y1: 5, x2: 32, y2: 5, stroke: m.color, "stroke-width": m.width * 1.3, "stroke-dasharray": m.dash ? "5 3" : "" }));
+      lg.append(el("span", {}, ic, " " + m.name));
+    }
+    const tri = sv("svg", { width: 14, height: 12 }); tri.append(sv("path", { d: "M7,1 l-5,9 h10 z", fill: "#f08a24" }));
+    const pin = sv("svg", { width: 12, height: 12 }); pin.append(sv("circle", { cx: 6, cy: 6, r: 4, fill: "#fff", stroke: "#1f2433" }));
+    const rig = sv("svg", { width: 12, height: 12 }); rig.append(sv("rect", { x: 2, y: 2, width: 8, height: 8, fill: "#f3c24f", stroke: "#1f2433" }));
+    lg.append(el("span", { title: "인쇄 후 자로 재서 5cm면 실제 크기로 인쇄된 거예요" }, bar),
+      el("span", {}, tri, " 고정점(땅·기둥)"), el("span", {}, pin, " 핀 이음(돌 수 있음)"), el("span", {}, rig, " 고정 이음(굳게 붙임)"),
+      el("span", { text: "①②… 부재 번호 · A, B… 연결점 이름" }));
+    s1.append(lg);
+    if (tiles > 1) s1.append(el("p", { class: "note", text: `위 그림은 줄인 그림이에요 (자로 재지 마세요). 실제 크기 도면은 다음 A4 ${tiles}장이에요: 파란 번호 순서로, 각 장 가장자리 점선(10mm 겹침)을 맞춰 테이프로 이어 붙이세요. 축척 막대는 실제 크기예요.` }));
+    root.append(s1);
+    for (let r = 0; r < nr && tiles > 1; r++) for (let c = 0; c < nc; c++) {
+      const tx = c * (TW - OV), ty = r * (TH - OV);
+      const tw = Math.min(TW, W - tx), th = Math.min(TH, H - ty);
+      const part = svg.cloneNode(true);
+      part.setAttribute("width", tw + "mm"); part.setAttribute("height", th + "mm");
+      part.setAttribute("viewBox", `${tx} ${ty} ${tw} ${th}`);
+      const dash = { stroke: "#888", "stroke-width": 0.3, "stroke-dasharray": "2 1.5" };
+      if (c > 0) part.append(sv("line", { x1: tx + OV, y1: ty, x2: tx + OV, y2: ty + th, ...dash }));
+      if (r > 0) part.append(sv("line", { x1: tx, y1: ty + OV, x2: tx + tw, y2: ty + OV, ...dash }));
+      const sh = el("div", { class: "sheet page2" });
+      const no = r * nc + c + 1;
+      sh.append(el("h1", { text: `🌉 도면 ${no}/${tiles} — ${data.t || "다리"}` }));
+      sh.append(el("div", { class: "meta" }, el("span", { text: `실제 크기 · 게임 1m = 모형 ${cm}cm · 가로 ${c + 1}번째, 세로 ${r + 1}번째` }),
+        el("span", { text: (c > 0 ? "왼쪽 점선까지 앞 장과 겹쳐 붙이기 " : "") + (r > 0 ? "· 위쪽 점선까지 윗장과 겹쳐 붙이기" : "") })));
+      const bx = el("div", { class: "drawing", style: `width:${tw}mm` }); bx.append(part); sh.append(bx);
+      root.append(sh);
+    }
+
+    // ---------------- 2쪽: 재료표
+    const s2 = el("div", { class: "sheet page2" });
+    s2.append(el("h1", { text: `📋 재료표 — ${data.t || "다리"}` }));
+    s2.append(el("div", { class: "meta" }, el("span", {}, "설계: ", el("b", { text: data.who || "__________" })),
+      el("span", {}, "축척: ", el("b", { text: `게임 1m = 모형 ${cm}cm` })),
+      el("span", { text: "모형 길이는 연결점 중심 사이 거리예요. 끼우거나 겹칠 부분은 조금 더 길게 자르세요." })));
+    const cols = el("div", { class: "cols" });
+
+    // 부재 목록
+    const t1 = el("table");
+    t1.append(el("tr", {}, ...["번호", "재료", "연결", "게임 길이", "모형 길이", "✔ 자름"].map(h => el("th", { text: h }))));
+    for (const b of beams) t1.append(el("tr", {},
+      el("td", { text: b.no }), el("td", { text: MAT[b.t].name }), el("td", { text: `${b.a.name}–${b.b.name}` }),
+      el("td", { text: fmt(b.len) + "m" }), el("td", { text: fmt(b.len * cm, 1) + "cm" }), el("td", { text: "☐" })));
+    const left = el("div"); left.append(el("h2", { text: `부재 목록 (${beams.length}개)` }), t1); cols.append(left);
+
+    // 재료별 합계 + 모형 재료
+    const right = el("div");
+    const t2 = el("table", { class: "mat" });
+    t2.append(el("tr", {}, ...["재료", "개수", "모형 총 길이", "모형에서 쓸 재료", "게임 비용"].map(h => el("th", { text: h }))));
+    let sumCost = 0;
+    for (const t of used) {
+      const list = beams.filter(b => b.t === t);
+      const len = list.reduce((s, b) => s + b.len, 0), cost = len * price[t];
+      sumCost += cost;
+      const inp = el("input", { value: MAT[t].model, "aria-label": MAT[t].name + " 모형 재료" });
+      t2.append(el("tr", {}, el("td", { text: MAT[t].name }), el("td", { text: list.length }), el("td", { text: fmt(len * cm, 1) + "cm" }),
+        el("td", { class: "l" }, inp), el("td", { text: Math.round(cost).toLocaleString("ko-KR") + "원" })));
+    }
+    const rigidN = nodes.filter(n => n.rigid && !n.anchor).length, pinN = nodes.filter(n => !n.rigid && !n.anchor).length;
+    const anchorN = nodes.filter(n => n.anchor).length, anchorRigidN = nodes.filter(n => n.anchor && n.rigid).length;
+    sumCost += (rigidN + anchorRigidN) * price[4];
+    t2.append(el("tr", {}, el("td", { text: "합계" }), el("td", { text: beams.length }), el("td", { text: "" }), el("td", { text: "" }),
+      el("td", { text: Math.round(sumCost).toLocaleString("ko-KR") + "원" })));
+    right.append(el("h2", { text: "재료별 합계" }), t2);
+
+    const t3 = el("table");
+    t3.append(el("tr", {}, ...["이음", "개수", "모형에서"].map(h => el("th", { text: h }))));
+    t3.append(el("tr", {}, el("td", { text: "고정점 (땅·기둥)" }), el("td", { text: anchorN + (anchorRigidN ? ` (고정 이음 ${anchorRigidN})` : "") }), el("td", { class: "l", text: "받침대·책상에 단단히 고정" })));
+    t3.append(el("tr", {}, el("td", { text: "핀 이음" }), el("td", { text: pinN }), el("td", { class: "l", text: "할핀·실로 묶기 (돌 수 있게)" })));
+    if (rigidN) t3.append(el("tr", {}, el("td", { text: "고정 이음" }), el("td", { text: rigidN }), el("td", { class: "l", text: "글루건·덧댐판으로 굳게" })));
+    right.append(el("h2", { text: "이음", style: "margin-top:10px" }), t3);
+    right.append(el("p", { class: "note", text: "‘모형에서 쓸 재료’ 칸은 눌러서 바꿀 수 있어요 (인쇄에도 반영돼요). 실제 재료는 게임 속 재료와 강도가 달라요. 모형을 시험해 보고 게임 결과와 비교해 보세요: 어디가 먼저 휘거나 부러졌나요?" }));
+    cols.append(right);
+    s2.append(cols);
+    root.append(s2);
+  }
+  sel.onchange = render;
+  document.getElementById("print").onclick = () => window.print();
+  render();
+}
+</script>
+</body>
+</html>

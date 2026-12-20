@@ -430,6 +430,17 @@ function designSvg(d) {
   return svg;
 }
 
+// 제출 설계 → 인쇄용 도면·재료표 주소 (설계는 # 뒤에만 실려 서버로 가지 않음)
+function drawingUrl(s, nick) {
+  const d = s.design || {}, idx = {};
+  const n = (d.nodes || []).map((v, k) => { idx[v.id] = k; return [v.pos.x, v.pos.y, v.anchor ? 1 : 0, v.rigid ? 1 : 0]; });
+  const b = (d.beams || []).filter(v => v.a in idx && v.b in idx).map(v => [idx[v.a], idx[v.b], v.type]);
+  const json = JSON.stringify({ v: 1, t: levelName(s.level_id), who: nick[s.student_id] || "", c: Math.round(s.cost), n, b });
+  const bytes = new TextEncoder().encode(json);
+  let bin = ""; for (const x of bytes) bin += String.fromCharCode(x);
+  return "../print/#" + btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
 function renderSubs(subs, nick) {
   if (!subs.length) { $("subs").replaceChildren(el("p", { class: "muted", text: "아직 제출이 없어요. 학생이 시험 주행 결과 화면에서 ‘선생님께 제출’을 누르면 여기에 보여요." })); return; }
   $("subs").replaceChildren(...subs.map(s => {
@@ -447,7 +458,8 @@ function renderSubs(subs, nick) {
           el("span", { class: "tag " + (s.success ? "ok" : "fail"), text: s.success ? "성공" : "실패" }),
           el("span", { class: "muted", text: `${won(s.cost)} · 가장 힘든 부재 ${Math.round(s.max_stress * 100)}% · ${when(s.created_at)}` })),
         el("div", { class: "reason", text: s.reason || "(설계 이유 없음)" }),
-        comment, el("div", { class: "row", style: "margin-top:6px" }, save, saved)));
+        comment, el("div", { class: "row", style: "margin-top:6px" }, save, saved,
+          el("a", { href: drawingUrl(s, nick), target: "_blank", rel: "noopener", text: "도면·재료표 인쇄 ↗" }))));
   }));
 }
 
